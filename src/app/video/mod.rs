@@ -301,6 +301,10 @@ mod tests {
             Some(Format::String)
         );
         assert_eq!(
+            observe_format_for_property("secondary-sub-ass-override"),
+            Some(Format::String)
+        );
+        assert_eq!(
             observe_format_for_property("sub-text"),
             Some(Format::String)
         );
@@ -349,6 +353,12 @@ mod tests {
         assert_eq!(
             resolve_mpv_set_value("secondary-sub-pos", &pos),
             Some(MpvPropertyValue::Float(12.0))
+        );
+
+        let ass_override = json!("scale");
+        assert_eq!(
+            resolve_mpv_set_value("secondary-sub-ass-override", &ass_override),
+            Some(MpvPropertyValue::Str("scale"))
         );
 
         let unknown = json!(1);

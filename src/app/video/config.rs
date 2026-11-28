@@ -46,6 +46,7 @@ pub const STRING_PROPERTIES: &[&str] = &[
     "metadata",
     "video-params",
     "sub-ass-override",
+    "secondary-sub-ass-override",
     "sub-text",
     "secondary-sub-text",
 ];

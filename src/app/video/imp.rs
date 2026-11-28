@@ -15,6 +15,7 @@ use libmpv2::{
 use shellexpand::tilde;
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     env,
     os::raw::c_void,
     sync::OnceLock,
@@ -32,11 +33,55 @@ enum EventCallback {
     Events,
 }
 
+struct PropertyObserverRegistry {
+    observers: HashMap<String, u64>,
+    next_id: u64,
+}
+
+impl Default for PropertyObserverRegistry {
+    fn default() -> Self {
+        Self {
+            observers: HashMap::new(),
+            next_id: 1,
+        }
+    }
+}
+
+impl PropertyObserverRegistry {
+    fn observe(&mut self, mpv: &Mpv, name: &str, format: Format) {
+        if let Some(&previous_id) = self.observers.get(name)
+            && let Err(e) = mpv.unobserve_property(previous_id)
+        {
+            warn!("Failed to unobserve previous observer for {name}: {e}");
+        }
+
+        let id = self.next_id;
+        self.next_id = id.saturating_add(1).max(1);
+
+        match mpv.observe_property(name, format, id) {
+            Ok(()) => {
+                self.observers.insert(name.to_string(), id);
+            }
+            Err(e) => {
+                self.observers.remove(name);
+                error!("Failed to observe property {name}: {e}");
+            }
+        }
+    }
+
+    fn is_current(&self, name: &str, reply_userdata: u64) -> bool {
+        self.observers
+            .get(name)
+            .is_some_and(|&id| id == reply_userdata)
+    }
+}
+
 #[derive(Properties)]
 #[properties(wrapper_type = super::Video)]
 pub struct Video {
     mpv: RefCell<Mpv>,
     render_context: RefCell<Option<RenderContext>>,
+    observed_properties: RefCell<PropertyObserverRegistry>,
     file_loaded: Cell<bool>,
     video_ready_emitted: Cell<bool>,
     pub(super) is_playing: Cell<bool>,
@@ -77,6 +122,7 @@ impl Default for Video {
         Self {
             mpv: RefCell::new(mpv),
             render_context: Default::default(),
+            observed_properties: RefCell::new(PropertyObserverRegistry::default()),
             file_loaded: Cell::new(false),
             video_ready_emitted: Cell::new(false),
             is_playing: Cell::new(false),
@@ -99,12 +145,6 @@ impl Video {
         }
     }
 
-    fn unobserve_properties(&self) {
-        if let Err(e) = self.mpv.borrow().unobserve_property(0) {
-            error!("Failed to unobserve properties: {e}");
-        }
-    }
-
     pub fn send_command(&self, name: &str, args: &[&str]) {
         if let Err(e) = self.mpv.borrow().command(name, args) {
             error!("Failed to send command {name}: {e}");
@@ -112,9 +152,9 @@ impl Video {
     }
 
     pub fn observe_property(&self, name: &str, format: Format) {
-        if let Err(e) = self.mpv.borrow().observe_property(name, format, 0) {
-            error!("Failed to observe property {name}: {e}");
-        }
+        self.observed_properties
+            .borrow_mut()
+            .observe(&self.mpv.borrow(), name, format);
     }
 
     pub fn set_property<T: SetData>(&self, name: &str, value: T) {
@@ -359,7 +399,19 @@ impl WidgetImpl for Video {
                                             object.emit_by_name::<()>("video-ready", &[]);
                                         }
                                     }
-                                    Event::PropertyChange { name, change, .. } => {
+                                    Event::PropertyChange {
+                                        name,
+                                        change,
+                                        reply_userdata,
+                                    } => {
+                                        let is_current = video
+                                            .observed_properties
+                                            .borrow()
+                                            .is_current(name, reply_userdata);
+                                        if !is_current {
+                                            return;
+                                        }
+
                                         let value = match change {
                                             PropertyData::Str(v) => Some(v.to_variant()),
                                             PropertyData::Flag(v) => Some(v.to_variant()),
@@ -377,18 +429,24 @@ impl WidgetImpl for Video {
                                     Event::EndFile(reason) => {
                                         video.file_loaded.set(false);
                                         video.video_ready_emitted.set(false);
+
+                                        // Playlist/HLS/HTTP redirects emit EndFile(Redirect) right
+                                        // before StartFile for the resolved media entry; playback
+                                        // has not ended.
+                                        if reason == mpv_end_file_reason::Redirect {
+                                            return;
+                                        }
+
                                         video.is_playing.set(false);
                                         let reason = match reason {
                                             mpv_end_file_reason::Eof => "eof".to_string(),
                                             mpv_end_file_reason::Stop => "stop".to_string(),
-                                            mpv_end_file_reason::Redirect => "redirect".to_string(),
                                             mpv_end_file_reason::Error => "error".to_string(),
                                             mpv_end_file_reason::Quit => "quit".to_string(),
                                             _ => "other".to_string(),
                                         };
 
                                         object.emit_by_name::<()>("playback-ended", &[&reason]);
-                                        video.unobserve_properties();
                                     }
                                     _ => {}
                                 });
@@ -402,6 +460,8 @@ impl WidgetImpl for Video {
             mpv.set_wakeup_callback(move || {
                 wakeup_sender.send(EventCallback::Events).ok();
             });
+            // Drain any events queued before the wakeup callback was registered.
+            sender.send(EventCallback::Events).ok();
 
             let mut render_params = vec![
                 RenderParam::ApiType(RenderParamApiType::OpenGl),
@@ -463,5 +523,115 @@ impl GLAreaImpl for Video {
         }
 
         Propagation::Stop
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_mpv() -> Mpv {
+        gettextrs::setlocale(gettextrs::LocaleCategory::LcNumeric, "C")
+            .expect("Failed to set LC_NUMERIC to C");
+        Mpv::with_initializer(|init| {
+            init.set_property("vo", "null")?;
+            init.set_property("ao", "null")?;
+            init.set_property("terminal", "no")?;
+            init.set_property("msg-level", "all=no")?;
+            Ok(())
+        })
+        .expect("Failed to create test mpv")
+    }
+
+    #[test]
+    fn observer_registry_deduplicates_and_reemits_initial_value() {
+        let mpv = test_mpv();
+        let mut registry = PropertyObserverRegistry::default();
+
+        registry.observe(&mpv, "pause", Format::Flag);
+        let first_id = *registry.observers.get("pause").unwrap();
+        assert_eq!(first_id, 1);
+        assert!(registry.is_current("pause", first_id));
+
+        // Drain initial event from first observation.
+        while mpv.wait_event(0.0).is_some() {}
+
+        // Re-observing the same property replaces the old observer without leaking duplicates
+        // and triggers a fresh initial PropertyChange event with the new observer ID.
+        registry.observe(&mpv, "pause", Format::Flag);
+        let second_id = *registry.observers.get("pause").unwrap();
+        assert_eq!(second_id, 2);
+        assert!(!registry.is_current("pause", first_id));
+        assert!(registry.is_current("pause", second_id));
+
+        let mut received_new_initial = 0;
+        let mut received_stale = 0;
+        while let Some(Ok(event)) = mpv.wait_event(0.05) {
+            if let Event::PropertyChange {
+                name: "pause",
+                reply_userdata,
+                ..
+            } = event
+            {
+                if registry.is_current("pause", reply_userdata) {
+                    received_new_initial += 1;
+                } else {
+                    received_stale += 1;
+                }
+            }
+        }
+        assert_eq!(received_new_initial, 1);
+        assert_eq!(received_stale, 0);
+
+        // Changing the property should now produce exactly one PropertyChange event (no duplicate).
+        mpv.set_property("pause", true).unwrap();
+        let mut received_on_change = 0;
+        while let Some(Ok(event)) = mpv.wait_event(0.05) {
+            if let Event::PropertyChange {
+                name: "pause",
+                change: PropertyData::Flag(true),
+                reply_userdata,
+            } = event
+                && registry.is_current("pause", reply_userdata)
+            {
+                received_on_change += 1;
+            }
+        }
+        assert_eq!(received_on_change, 1);
+    }
+
+    #[test]
+    fn observers_survive_end_file_and_keep_reporting_for_next_property_change() {
+        let mpv = test_mpv();
+        let mut registry = PropertyObserverRegistry::default();
+
+        registry.observe(&mpv, "pause", Format::Flag);
+        registry.observe(&mpv, "volume", Format::Double);
+        assert_ne!(
+            registry.observers.get("pause"),
+            registry.observers.get("volume")
+        );
+
+        // Drain initial events.
+        while mpv.wait_event(0.0).is_some() {}
+
+        // Simulate a property update after a stop command (without unobserving all properties).
+        mpv.command("stop", &[]).unwrap();
+        mpv.set_property("volume", 75.0).unwrap();
+
+        let mut saw_volume = false;
+        while let Some(Ok(event)) = mpv.wait_event(0.05) {
+            if let Event::PropertyChange {
+                name: "volume",
+                change: PropertyData::Double(v),
+                reply_userdata,
+            } = event
+                && registry.is_current("volume", reply_userdata)
+                && (v - 75.0).abs() < 0.01
+            {
+                saw_volume = true;
+            }
+        }
+        assert!(saw_volume);
     }
 }
