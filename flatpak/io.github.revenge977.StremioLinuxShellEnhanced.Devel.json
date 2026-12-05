@@ -63,11 +63,14 @@
             },
             "build-commands": [
                 "cargo --offline fetch --manifest-path Cargo.toml --verbose",
-                "cargo --offline build --verbose"
+                "cargo --offline build --features=offline-build --verbose"
             ],
             "post-install": [
                 "install -Dm755 target/debug/stremio-linux-shell-enhanced /app/libexec/stremio/stremio",
+                "install -Dm644 server.js -t /app/libexec/stremio",
                 "install -Dm755 data/stremio.sh /app/bin/stremio",
+                "mkdir -p /app/etc/fonts",
+                "sh data/fonts-conf.sh > /app/etc/fonts/stremio.conf",
                 "install -Dm644 data/icons/io.github.revenge977.StremioLinuxShellEnhanced.Devel.svg -t /app/share/icons/hicolor/scalable/apps/",
                 "install -Dm644 data/io.github.revenge977.StremioLinuxShellEnhanced.desktop /app/share/applications/io.github.revenge977.StremioLinuxShellEnhanced.Devel.desktop",
                 "sed -i -e 's/io.github.revenge977.StremioLinuxShellEnhanced/io.github.revenge977.StremioLinuxShellEnhanced.Devel/g' /app/share/applications/io.github.revenge977.StremioLinuxShellEnhanced.Devel.desktop",
@@ -88,7 +91,8 @@
                     "type": "dir",
                     "path": "../"
                 },
-                "cargo-sources.json"
+                "cargo-sources.json",
+                "server-source.json"
             ],
             "modules": [
                 {

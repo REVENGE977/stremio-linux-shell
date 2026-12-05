@@ -210,7 +210,10 @@ impl WidgetImpl for Window {
 
         // Configure titlebar / CSD vs SSD before parent_realize() creates the surface.
         if !self.decorations.get() {
+            self.show_header(false);
             widget.set_titlebar(None::<&gtk::Widget>);
+            widget.add_css_class("undecorated");
+            widget.remove_css_class("csd");
             widget.set_decorated(false);
         } else if native_titlebar {
             widget.set_titlebar(None::<&gtk::Widget>);

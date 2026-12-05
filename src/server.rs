@@ -367,12 +367,14 @@ impl Server {
         let runtime = find_runtime_exe();
         let mut command = Command::new(runtime);
         command
-            .env("NO_CORS", (dev as i32).to_string())
             .env("SERVER_IPC_KEY", IPC_KEY)
             .arg(file.as_os_str())
             .current_dir(&s_dir)
             .stdout(process::Stdio::piped())
             .process_group(0);
+        if dev {
+            command.env("NO_CORS", "1");
+        }
 
         let mut path_entries = Vec::new();
         if let Some(bin_dir) = find_shipped_bin_dir() {

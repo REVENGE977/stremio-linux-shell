@@ -30,25 +30,27 @@ impl Default for WebView {
 }
 
 impl WebView {
+    pub fn set_interface_scale(&self, scale: u16) {
+        self.imp().webview.set_zoom_level(f64::from(scale) / 100.0);
+    }
+
     pub fn load_uri(&self, uri: &str) {
         let widget = self.imp();
 
         widget.webview.load_uri(uri);
     }
 
-    /// Toggles WebKit background transparency so menu routes avoid full-window alpha blending.
-    pub fn set_transparent(&self, transparent: bool) {
+    /// Keeps the WebView transparent (matching upstream) to avoid Wayland fullscreen
+    /// direct-scanout DMA-BUF artifacting on menu routes.
+    pub fn set_transparent(&self, _transparent: bool) {
         let widget = self.imp();
-        if widget.transparent.get() == transparent {
-            return;
+        if !widget.transparent.get() {
+            widget.transparent.set(true);
+            webkit::prelude::WebViewExt::set_background_color(
+                &widget.webview,
+                &gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0),
+            );
         }
-        widget.transparent.set(transparent);
-        let color = if transparent {
-            gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0)
-        } else {
-            gtk::gdk::RGBA::new(0.047, 0.043, 0.071, 1.0)
-        };
-        webkit::prelude::WebViewExt::set_background_color(&widget.webview, &color);
     }
 
     pub fn inject_script(&self, script: &str) {

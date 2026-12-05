@@ -2608,7 +2608,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "stremio-linux-shell-enhanced"
-version = "1.2.2-enhanced.5.4"
+version = "1.3.0-enhanced.1"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -2635,6 +2635,7 @@ dependencies = [
  "serde_json",
  "shellexpand",
  "tokio",
+ "toml",
  "tracing",
  "tracing-subscriber",
  "url",

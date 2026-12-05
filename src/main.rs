@@ -55,6 +55,8 @@ fn main() -> ExitCode {
         GETTEXT_DIR_FLATPAK.to_string()
     } else if let Ok(appdir) = env::var("APPDIR") {
         format!("{appdir}/usr/share/locale")
+    } else if let Some(localedir) = option_env!("STREMIO_LOCALEDIR") {
+        localedir.to_string()
     } else if std::path::Path::new(env!("GETTEXT_DIR")).exists() {
         env!("GETTEXT_DIR").to_string()
     } else {

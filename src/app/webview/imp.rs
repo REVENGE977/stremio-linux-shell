@@ -8,8 +8,8 @@ use gtk::{
     prelude::*,
 };
 use webkit::{
-    HardwareAccelerationPolicy, UserContentInjectedFrames, UserScript, UserScriptInjectionTime,
-    UserStyleSheet, WebView as WebKitWebView, prelude::*,
+    AutoplayPolicy, HardwareAccelerationPolicy, UserContentInjectedFrames, UserScript,
+    UserScriptInjectionTime, UserStyleSheet, WebView as WebKitWebView, WebsitePolicies, prelude::*,
 };
 
 use super::ext::SettingsExt;
@@ -17,7 +17,6 @@ use crate::utils;
 
 const PERF_SCRIPT: &str = include_str!("perf.js");
 
-#[derive(Default)]
 pub struct WebView {
     pub webview: WebKitWebView,
     pub transparent: Cell<bool>,
@@ -25,6 +24,25 @@ pub struct WebView {
     pub initial_data_script: RefCell<Option<UserScript>>,
     pub inspector_open: Cell<bool>,
     pub inspector_wired: Cell<bool>,
+}
+
+impl Default for WebView {
+    fn default() -> Self {
+        let website_policies = WebsitePolicies::builder()
+            .autoplay(AutoplayPolicy::Allow)
+            .build();
+
+        Self {
+            webview: WebKitWebView::builder()
+                .website_policies(&website_policies)
+                .build(),
+            transparent: Cell::new(true),
+            theme_stylesheet: RefCell::new(None),
+            initial_data_script: RefCell::new(None),
+            inspector_open: Cell::new(false),
+            inspector_wired: Cell::new(false),
+        }
+    }
 }
 
 #[glib::object_subclass]
@@ -43,10 +61,10 @@ impl ObjectImpl for WebView {
         self.webview.set_vexpand(true);
         self.webview.set_hexpand(true);
         self.webview
-            .set_background_color(&RGBA::new(0.047, 0.043, 0.071, 1.0));
+            .set_background_color(&RGBA::new(0.0, 0.0, 0.0, 0.0));
 
         if let Some(settings) = WebViewExt::settings(&self.webview) {
-            settings.set_enable_media(false);
+            settings.set_enable_media(true);
             settings.set_enable_media_capabilities(false);
             settings.set_enable_media_stream(false);
             settings.set_enable_webaudio(false);
@@ -58,17 +76,11 @@ impl ObjectImpl for WebView {
 
             // https://github.com/Stremio/stremio-linux-shell/issues/170
             //
-            // WebKitGTK 2.54.0 / 2.54.1 suffered severe Skia backdrop-filter stalls on detail
-            // pages; WebKitGTK 2.54.2 fixed Skia backdrop-filter compositing performance.
-            // Limiting this fallback to 2.54.0–2.54.1 keeps 2.54.2+ on the Skia compositor with
-            // partial-damage compositing (avoiding full-viewport repaints on every hover frame).
-            //
-            // Also skipped on the NVIDIA proprietary driver: with TextureMapper, the web process
+            // Not applied on the NVIDIA proprietary driver: with TextureMapper, the web process
             // leaks one sync_file fd per composited frame until it hits RLIMIT_NOFILE (1024),
             // at which point GPU fence creation fails and the UI freezes.
             if webkit::functions::major_version() == 2
                 && webkit::functions::minor_version() == 54
-                && webkit::functions::micro_version() < 2
                 && !utils::is_nvidia_gl_driver()
             {
                 // Use TextureMapper instead of Skia for layer composition

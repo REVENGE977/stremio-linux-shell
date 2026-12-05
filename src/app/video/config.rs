@@ -14,6 +14,7 @@ pub const FLOAT_PROPERTIES: &[&str] = &[
 ];
 
 pub const BOOL_PROPERTIES: &[&str] = &[
+    "sub-ass-force-margins",
     "pause",
     "buffering",
     "seeking",
@@ -23,8 +24,8 @@ pub const BOOL_PROPERTIES: &[&str] = &[
     "eof-reached",
     "paused-for-cache",
     "keepaspect",
-    "sub-ass-force-margins",
     "secondary-sub-visibility",
+    "sub-bold",
 ];
 
 pub const INT_PROPERTIES: &[&str] = &["sid", "aid", "vid", "secondary-sid"];
