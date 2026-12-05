@@ -372,9 +372,13 @@
         }
         // Replace the Spotlight pager's 60fps main-thread `width` animation with a
         // compositor-driven `scaleX` keyframe (identical look & 8s animationend timing).
+        // Do NOT use `!important` here: Stremio stops the carousel via a higher-specificity
+        // `.pager.stopped ... .fill { animation: none; width: 100%; }` rule. Using `!important`
+        // on `animation-name` overrides `animation-name: none` while leaving `animation-duration: 0s`
+        // from `animation: none`, causing `animationend` to fire every frame in an infinite loop.
         if (spotlightFillSelectors.size > 0) {
             rules.push('@keyframes stremio-linux-fill-scale { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }');
-            rules.push(`${[...spotlightFillSelectors].join(',')} { width: 100% !important; transform-origin: left center !important; animation-name: stremio-linux-fill-scale !important; }`);
+            rules.push(`${[...spotlightFillSelectors].join(',')} { width: 100%; transform-origin: left center; animation-name: stremio-linux-fill-scale; }`);
         }
         // Disable expensive backdrop-filter blur passes that trigger GPU readbacks in Skia.
         if (backdropFilterSelectors.size > 0) {
