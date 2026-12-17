@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use ashpd::WindowIdentifier;
-use ashpd::desktop::file_chooser::{FileFilter, OpenFileRequest};
+use ashpd::desktop::file_chooser::{FileFilter, OpenFileRequest, SaveFileRequest};
 use gtk::gio::File;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -9,6 +9,11 @@ use gtk::subclass::prelude::*;
 pub trait ASHPDExt {
     fn window_identifier(&self) -> impl Future<Output = Option<WindowIdentifier>> + 'static;
     fn choose_file(&self, filter: FileFilter) -> impl Future<Output = Option<PathBuf>> + 'static;
+    fn save_file(
+        &self,
+        filter: FileFilter,
+        current_name: &str,
+    ) -> impl Future<Output = Option<PathBuf>> + 'static;
 }
 
 impl<T> ASHPDExt for T
@@ -34,6 +39,32 @@ where
                 .identifier(identifier.await)
                 .modal(true)
                 .multiple(false)
+                .filter(filter)
+                .send()
+                .await;
+
+            request.and_then(|r| r.response()).ok().and_then(|files| {
+                files
+                    .uris()
+                    .first()
+                    .and_then(|uri| File::for_uri(uri.as_str()).path())
+            })
+        }
+    }
+
+    fn save_file(
+        &self,
+        filter: FileFilter,
+        current_name: &str,
+    ) -> impl Future<Output = Option<PathBuf>> + 'static {
+        let identifier = self.window_identifier();
+        let current_name = current_name.to_string();
+
+        async move {
+            let request = SaveFileRequest::default()
+                .identifier(identifier.await)
+                .modal(true)
+                .current_name(current_name.as_str())
                 .filter(filter)
                 .send()
                 .await;

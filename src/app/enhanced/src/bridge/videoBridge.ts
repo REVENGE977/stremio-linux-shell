@@ -29,7 +29,7 @@ function ensureMountedIntoPlayerContainer(): void {
         return;
     }
     const playerContainer = document.querySelector<HTMLElement>('[class*="player-container"]');
-    if (playerContainer) {
+    if (playerContainer && playerContainer !== bridgeVideo && !bridgeHost.contains(playerContainer)) {
         if (bridgeHost.parentElement !== playerContainer) {
             playerContainer.appendChild(bridgeHost);
             console.log('[Enhanced] Mounted bridge video host to player-container');
@@ -46,7 +46,7 @@ function ensureMountedIntoPlayerContainer(): void {
             return;
         }
         const container = document.querySelector<HTMLElement>('[class*="player-container"]');
-        if (container && bridgeHost) {
+        if (container && bridgeHost && container !== bridgeVideo && !bridgeHost.contains(container)) {
             if (bridgeHost.parentElement !== container) {
                 container.appendChild(bridgeHost);
                 console.log('[Enhanced] Mounted bridge video host to player-container');
@@ -359,7 +359,11 @@ export function setupVideoBridge(): HTMLVideoElement {
         Document.prototype.querySelector = function <E extends Element = Element>(selectors: string): E | null {
             const result = origDocQS.call(this, selectors);
             if (!result && bridgeVideo && typeof selectors === 'string' && isPlayerHash()) {
-                if (selectors === 'video' || selectors.endsWith(' video') || (selectors.includes('player-container') && selectors.includes('video'))) {
+                const asksForVideoTag =
+                    selectors === 'video' ||
+                    selectors.endsWith(' video') ||
+                    (selectors.includes('player-container') && /(?:^|[\s>+~])video(?=$|[\s.#[:>+~,])/i.test(selectors));
+                if (asksForVideoTag) {
                     if (origDocQS.call(document, '[class*="player-container"]') || window.location.hash.includes('player')) {
                         return bridgeVideo as unknown as E;
                     }

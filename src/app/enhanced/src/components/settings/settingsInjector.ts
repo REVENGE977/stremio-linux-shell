@@ -1,12 +1,27 @@
 import { SETTINGS_STYLES, SETTINGS_STYLE_ID } from './settingsStyles';
 import { escapeHtml, waitForElement, postEnhancedMessage } from '../../utils/dom';
-import { THEME_ICON, PLUGIN_ICON, MARKETPLACE_ICON, SERVER_ICON, UPDATE_ICON, PLAYER_ICON, PREFERENCES_ICON, TWO_COLUMNS_ICON, ONE_COLUMN_ICON, WIDE_LIST_ICON, NARROW_LIST_ICON } from '../../utils/icons';
+import { THEME_ICON, PLUGIN_ICON, MARKETPLACE_ICON, SERVER_ICON, UPDATE_ICON, PLAYER_ICON, GENERAL_ICON, PREFERENCES_ICON, TWO_COLUMNS_ICON, ONE_COLUMN_ICON, WIDE_LIST_ICON, NARROW_LIST_ICON } from '../../utils/icons';
 import { renderThemesList } from '../../themes/themeManager';
 import { renderPluginsList, toggleAllPlugins } from '../../plugins/pluginManager';
 import { renderMarketplaceInline } from '../../marketplace/marketplaceManager';
-import { isThumbnailPreviewEnabled, syncThumbnailPreviewToggle } from '../../player/thumbnailPreview';
+import {
+    isThumbnailPreviewEnabled,
+    setThumbnailPreviewEnabledLocal,
+    syncThumbnailPreviewToggle,
+    isThumbnailPrecacheEnabled,
+    syncThumbnailPrecacheToggle,
+    getThumbnailPreviewSize,
+    syncThumbnailPreviewSizeSelect
+} from '../../player/thumbnailPreview';
 import { isChapterMarkersEnabled, syncChapterMarkersToggle } from '../../player/chapterMarkers';
 import { syncShaderSettingsUI } from '../../player/shaderControls';
+import {
+    isDiscordRpcEnabled,
+    syncDiscordRpcToggle,
+    setDiscordRpc,
+    exportEnhancedSetup,
+    importEnhancedSetup
+} from '../../settings/enhancedSettings';
 import { modalManager } from '../modals/modalManager';
 import { EnhancedData, ShellPreferencesUiData } from '../../types';
 import {
@@ -350,6 +365,7 @@ function buildNavGroup(): Promise<void> {
                 { id: 'plugins', label: 'Plugins', icon: PLUGIN_ICON },
                 { id: 'marketplace', label: 'Marketplace', icon: MARKETPLACE_ICON },
                 { id: 'player', label: 'Player', icon: PLAYER_ICON },
+                { id: 'general', label: 'General', icon: GENERAL_ICON },
                 { id: 'server', label: 'Streaming Server', icon: SERVER_ICON },
                 { id: 'preferences', label: 'Preferences', icon: PREFERENCES_ICON },
                 { id: 'updates', label: 'Client Updates', icon: UPDATE_ICON },
@@ -513,6 +529,7 @@ function buildSettingsPage(): Promise<void> {
 
             const onToggleThumbPreview = () => {
                 const next = !isThumbnailPreviewEnabled();
+                setThumbnailPreviewEnabledLocal(next);
                 thumbToggle.classList.toggle('checked', next);
                 thumbToggle.setAttribute('aria-checked', next ? 'true' : 'false');
                 postEnhancedMessage('setThumbnailPreview', { enabled: next });
@@ -529,6 +546,101 @@ function buildSettingsPage(): Promise<void> {
             thumbOption.appendChild(thumbHeading);
             thumbOption.appendChild(thumbContent);
             playerCategory.appendChild(thumbOption);
+
+            // Thumbnail Preview Size option
+            const thumbSizeOption = document.createElement('div');
+            thumbSizeOption.className = 'enhanced-option';
+
+            const thumbSizeHeading = document.createElement('div');
+            thumbSizeHeading.className = 'enhanced-option-heading';
+            const thumbSizeLabel = document.createElement('div');
+            thumbSizeLabel.className = 'enhanced-option-label';
+            thumbSizeLabel.textContent = 'Thumbnail Preview Size';
+            const thumbSizeDesc = document.createElement('div');
+            thumbSizeDesc.className = 'enhanced-option-description';
+            thumbSizeDesc.textContent = 'Width of the seek-bar preview popup in standard player mode.';
+            thumbSizeHeading.appendChild(thumbSizeLabel);
+            thumbSizeHeading.appendChild(thumbSizeDesc);
+
+            const thumbSizeContent = document.createElement('div');
+            thumbSizeContent.className = 'enhanced-option-content';
+
+            const thumbSizeSelect = document.createElement('select');
+            thumbSizeSelect.id = 'thumbnailpreviewSizeSelect';
+            thumbSizeSelect.className = 'enhanced-select';
+            thumbSizeSelect.setAttribute('title', 'Thumbnail Preview Size');
+            [
+                { value: '160', label: 'Small (160px)' },
+                { value: '240', label: 'Medium (240px)' },
+                { value: '320', label: 'Large (320px)' },
+            ].forEach(optData => {
+                const opt = document.createElement('option');
+                opt.value = optData.value;
+                opt.textContent = optData.label;
+                thumbSizeSelect.appendChild(opt);
+            });
+            thumbSizeSelect.value = String(getThumbnailPreviewSize());
+            thumbSizeSelect.addEventListener('change', () => {
+                const parsed = Number(thumbSizeSelect.value);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                    postEnhancedMessage('setThumbnailPreviewSize', { size: parsed });
+                }
+            });
+
+            thumbSizeContent.appendChild(thumbSizeSelect);
+            thumbSizeOption.appendChild(thumbSizeHeading);
+            thumbSizeOption.appendChild(thumbSizeContent);
+            playerCategory.appendChild(thumbSizeOption);
+
+            // Background Pre-cache toggle option
+            const precacheOption = document.createElement('div');
+            precacheOption.className = 'enhanced-option';
+
+            const precacheHeading = document.createElement('div');
+            precacheHeading.className = 'enhanced-option-heading';
+            const precacheLabel = document.createElement('div');
+            precacheLabel.className = 'enhanced-option-label';
+            precacheLabel.textContent = 'Pre-cache Thumbnails';
+            const precacheDesc = document.createElement('div');
+            precacheDesc.className = 'enhanced-option-description';
+            precacheDesc.textContent = 'Pre-load sparse preview frames in the background on direct/HTTP streams for instant scrubbing (skipped for P2P torrents).';
+            precacheHeading.appendChild(precacheLabel);
+            precacheHeading.appendChild(precacheDesc);
+
+            const precacheContent = document.createElement('div');
+            precacheContent.className = 'enhanced-option-content';
+
+            const precacheToggle = document.createElement('div');
+            precacheToggle.id = 'thumbnailprecacheToggle';
+            precacheToggle.setAttribute('tabindex', '0');
+            precacheToggle.setAttribute('role', 'switch');
+            precacheToggle.setAttribute('title', 'Pre-cache Thumbnails');
+            precacheToggle.className = `toggle-container-lZfHP button-container-zVLH6${isThumbnailPrecacheEnabled() ? ' checked' : ''}`;
+            precacheToggle.setAttribute('aria-checked', isThumbnailPrecacheEnabled() ? 'true' : 'false');
+            precacheToggle.style.cssText = 'outline: none; cursor: pointer;';
+
+            const precacheKnob = document.createElement('div');
+            precacheKnob.className = 'toggle-toOWM';
+            precacheToggle.appendChild(precacheKnob);
+
+            const onToggleThumbPrecache = () => {
+                const next = !isThumbnailPrecacheEnabled();
+                precacheToggle.classList.toggle('checked', next);
+                precacheToggle.setAttribute('aria-checked', next ? 'true' : 'false');
+                postEnhancedMessage('setThumbnailPrecache', { enabled: next });
+            };
+            precacheToggle.addEventListener('click', onToggleThumbPrecache);
+            precacheToggle.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onToggleThumbPrecache();
+                }
+            });
+
+            precacheContent.appendChild(precacheToggle);
+            precacheOption.appendChild(precacheHeading);
+            precacheOption.appendChild(precacheContent);
+            playerCategory.appendChild(precacheOption);
 
             // Chapter Markers toggle
             const chapterOption = document.createElement('div');
@@ -609,6 +721,90 @@ function buildSettingsPage(): Promise<void> {
             playerCategory.appendChild(shadersGrid);
 
             page.appendChild(playerCategory);
+
+            // General Category (Discord Rich Presence + Backup & Restore)
+            const generalCategory = createCategory('enhanced-general-category', 'general', 'General', sampleGroup);
+
+            const discordOption = document.createElement('div');
+            discordOption.className = 'enhanced-option';
+
+            const discordHeading = document.createElement('div');
+            discordHeading.className = 'enhanced-option-heading';
+            const discordLabel = document.createElement('div');
+            discordLabel.className = 'enhanced-option-label';
+            discordLabel.textContent = 'Discord Rich Presence';
+            const discordDesc = document.createElement('div');
+            discordDesc.className = 'enhanced-option-description';
+            discordDesc.textContent = 'Show what you are watching on your Discord profile.';
+            discordHeading.appendChild(discordLabel);
+            discordHeading.appendChild(discordDesc);
+
+            const discordContent = document.createElement('div');
+            discordContent.className = 'enhanced-option-content';
+
+            const discordToggle = document.createElement('div');
+            discordToggle.id = 'discordrpcToggle';
+            discordToggle.setAttribute('tabindex', '0');
+            discordToggle.setAttribute('role', 'switch');
+            discordToggle.setAttribute('title', 'Discord Rich Presence');
+            discordToggle.className = `toggle-container-lZfHP button-container-zVLH6${isDiscordRpcEnabled() ? ' checked' : ''}`;
+            discordToggle.setAttribute('aria-checked', isDiscordRpcEnabled() ? 'true' : 'false');
+            discordToggle.style.cssText = 'outline: none; cursor: pointer;';
+
+            const discordKnob = document.createElement('div');
+            discordKnob.className = 'toggle-toOWM';
+            discordToggle.appendChild(discordKnob);
+
+            const onToggleDiscordRpc = () => {
+                setDiscordRpc(!isDiscordRpcEnabled());
+            };
+            discordToggle.addEventListener('click', onToggleDiscordRpc);
+            discordToggle.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onToggleDiscordRpc();
+                }
+            });
+
+            discordContent.appendChild(discordToggle);
+            discordOption.appendChild(discordHeading);
+            discordOption.appendChild(discordContent);
+            generalCategory.appendChild(discordOption);
+
+            // Backup & Restore row (settings.json + plugin_setting:*)
+            const backupOption = document.createElement('div');
+            backupOption.className = 'enhanced-option';
+
+            const backupHeading = document.createElement('div');
+            backupHeading.className = 'enhanced-option-heading';
+            const backupLabel = document.createElement('div');
+            backupLabel.className = 'enhanced-option-label';
+            backupLabel.textContent = 'Backup & Restore';
+            const backupDesc = document.createElement('div');
+            backupDesc.className = 'enhanced-option-description';
+            backupDesc.textContent = 'Export or import settings.json along with saved plugin settings.';
+            backupHeading.appendChild(backupLabel);
+            backupHeading.appendChild(backupDesc);
+
+            const backupContent = document.createElement('div');
+            backupContent.className = 'enhanced-option-content';
+
+            const exportBtn = createOptionButton('exportsettingsBtn', 'Export Setup');
+            exportBtn.onclick = () => {
+                exportEnhancedSetup();
+            };
+            const importBtn = createOptionButton('importsettingsBtn', 'Import Setup');
+            importBtn.onclick = () => {
+                importEnhancedSetup();
+            };
+
+            backupContent.appendChild(exportBtn);
+            backupContent.appendChild(importBtn);
+            backupOption.appendChild(backupHeading);
+            backupOption.appendChild(backupContent);
+            generalCategory.appendChild(backupOption);
+
+            page.appendChild(generalCategory);
 
             // Streaming Server Category
             const serverCategory = createCategory('enhanced-server-category', 'server', 'Streaming Server', sampleGroup);
@@ -934,6 +1130,9 @@ function buildSettingsPage(): Promise<void> {
                 (window as any).StremioEnhancedAPI.togglePlugin(fileName, enabled);
             });
             syncThumbnailPreviewToggle();
+            syncThumbnailPrecacheToggle();
+            syncThumbnailPreviewSizeSelect();
+            syncDiscordRpcToggle();
             syncChapterMarkersToggle();
             syncShaderSettingsUI();
             syncShellPreferencesUI();

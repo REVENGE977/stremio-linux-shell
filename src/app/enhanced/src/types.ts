@@ -126,6 +126,9 @@ export interface EnhancedData {
     clientVersion?: string;
     skippedClientVersion?: string | null;
     thumbnailPreview?: boolean;
+    thumbnailPrecache?: boolean;
+    thumbnailPreviewSize?: number;
+    discordRpc?: boolean;
     shaderPreset?: string;
     shaderPresets?: ShaderPresetUiData[];
     chapterMarkers?: boolean;
@@ -162,6 +165,7 @@ export interface ThumbnailPayload {
     dataUrl: string;
     width: number;
     height: number;
+    precache?: boolean;
 }
 
 export type PlayerEventName = 'play' | 'pause' | 'seeked' | 'timeupdate' | 'ended' | 'trackchange';

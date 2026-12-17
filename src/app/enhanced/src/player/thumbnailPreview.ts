@@ -4,17 +4,22 @@ import { EnhancedData, ThumbnailPayload } from '../types';
 import { getChapterAtTime, getChapters, isChapterMarkersEnabled } from './chapterMarkers';
 
 interface CachedThumbnail {
+    time: number;
     dataUrl: string;
     width: number;
     height: number;
 }
 
-const MAX_JS_CACHE_ENTRIES = 150;
+const MAX_JS_CACHE_ENTRIES = 260;
 const REQUEST_THROTTLE_MS = 80;
 const NORMAL_PREVIEW_WIDTH = 240;
 const PIP_PREVIEW_WIDTH = 160;
+const MIN_PREVIEW_WIDTH = 160;
+const MAX_PREVIEW_WIDTH = 360;
 
 let previewEnabled = true;
+let precacheEnabled = true;
+let configuredPreviewWidth = NORMAL_PREVIEW_WIDTH;
 let initialized = false;
 let inPlayerRoute = false;
 let currentStreamKey = '';
@@ -82,6 +87,23 @@ export function isThumbnailPreviewEnabled(): boolean {
     return previewEnabled;
 }
 
+export function setThumbnailPreviewEnabledLocal(enabled: boolean): void {
+    previewEnabled = Boolean(enabled);
+    if (!previewEnabled) {
+        hidePreview();
+        thumbCache.clear();
+    }
+    syncThumbnailPreviewToggle();
+}
+
+export function isThumbnailPrecacheEnabled(): boolean {
+    return precacheEnabled;
+}
+
+export function getThumbnailPreviewSize(): number {
+    return configuredPreviewWidth;
+}
+
 export function updateThumbnailPreviewData(data: EnhancedData): void {
     if (typeof data.thumbnailPreview === 'boolean') {
         previewEnabled = data.thumbnailPreview;
@@ -91,6 +113,19 @@ export function updateThumbnailPreviewData(data: EnhancedData): void {
         }
         syncThumbnailPreviewToggle();
     }
+    if (typeof data.thumbnailPrecache === 'boolean') {
+        precacheEnabled = data.thumbnailPrecache;
+        syncThumbnailPrecacheToggle();
+    }
+    if (typeof data.thumbnailPreviewSize === 'number' && Number.isFinite(data.thumbnailPreviewSize)) {
+        const clamped = Math.min(MAX_PREVIEW_WIDTH, Math.max(MIN_PREVIEW_WIDTH, Math.round(data.thumbnailPreviewSize)));
+        if (clamped !== configuredPreviewWidth) {
+            configuredPreviewWidth = clamped;
+            thumbCache.clear();
+            lastDisplayFrameSize = null;
+        }
+        syncThumbnailPreviewSizeSelect();
+    }
 }
 
 export function syncThumbnailPreviewToggle(): void {
@@ -98,6 +133,19 @@ export function syncThumbnailPreviewToggle(): void {
     if (!toggle) return;
     toggle.classList.toggle('checked', previewEnabled);
     toggle.setAttribute('aria-checked', previewEnabled ? 'true' : 'false');
+}
+
+export function syncThumbnailPrecacheToggle(): void {
+    const toggle = document.getElementById('thumbnailprecacheToggle');
+    if (!toggle) return;
+    toggle.classList.toggle('checked', precacheEnabled);
+    toggle.setAttribute('aria-checked', precacheEnabled ? 'true' : 'false');
+}
+
+export function syncThumbnailPreviewSizeSelect(): void {
+    const select = document.getElementById('thumbnailpreviewSizeSelect') as HTMLSelectElement | null;
+    if (!select) return;
+    select.value = String(configuredPreviewWidth);
 }
 
 function getDurationSeconds(): number {
@@ -130,13 +178,45 @@ function ensureStreamCacheScope(): string {
     return currentStreamKey;
 }
 
+function quantizeStepSeconds(duration: number): number {
+    if (!(duration > 0)) return 2;
+    if (duration <= 120) return 0.5;
+    if (duration <= 600) return 2;
+    if (duration <= 2400) return 4;
+    if (duration <= 5400) return 6;
+    return 8;
+}
+
 function quantizeTime(timeSec: number, duration: number): number {
-    const step = duration > 0 && duration <= 120 ? 0.5 : 1;
+    const step = quantizeStepSeconds(duration);
     return Math.round(timeSec / step) * step;
 }
 
 function makeCacheKey(streamKey: string, qTime: number, maxWidth: number): string {
     return `${streamKey}|${qTime.toFixed(1)}|${maxWidth}`;
+}
+
+function findNearestCachedThumbnail(
+    streamKey: string,
+    targetTime: number,
+    previewW: number,
+    maxDeltaSeconds: number
+): CachedThumbnail | null {
+    const prefix = `${streamKey}|`;
+    const suffix = `|${previewW}`;
+    let best: CachedThumbnail | null = null;
+    let bestDelta = maxDeltaSeconds;
+
+    thumbCache.forEach((entry, key) => {
+        if (!key.startsWith(prefix) || !key.endsWith(suffix)) return;
+        const delta = Math.abs(entry.time - targetTime);
+        if (delta <= bestDelta) {
+            bestDelta = delta;
+            best = entry;
+        }
+    });
+
+    return best;
 }
 
 function formatTimestamp(seconds: number): string {
@@ -243,6 +323,12 @@ function ensurePreviewElement(): void {
     }
 }
 
+function clearDisplayedThumbnail(): void {
+    if (!imgEl) return;
+    imgEl.style.opacity = '0';
+    imgEl.removeAttribute('src');
+}
+
 function applyThumbToDom(thumb: CachedThumbnail): void {
     if (!imgEl || !frameWrapEl) return;
     lastDisplayFrameSize = { width: thumb.width, height: thumb.height };
@@ -262,6 +348,7 @@ function hidePreview(): void {
         clearTimeout(trailingTimer);
         trailingTimer = null;
     }
+    clearDisplayedThumbnail();
     if (previewEl) {
         previewEl.style.display = 'none';
     }
@@ -333,7 +420,7 @@ function updatePreviewAtPointer(slider: HTMLElement, clientX: number): void {
     const targetTime = ratio * duration;
 
     const isPip = document.documentElement.classList.contains('stremio-pip-mode');
-    const previewW = isPip ? PIP_PREVIEW_WIDTH : NORMAL_PREVIEW_WIDTH;
+    const previewW = isPip ? Math.min(PIP_PREVIEW_WIDTH, configuredPreviewWidth) : configuredPreviewWidth;
     lastPreviewWidth = previewW;
     lastHoveredTime = targetTime;
 
@@ -343,6 +430,7 @@ function updatePreviewAtPointer(slider: HTMLElement, clientX: number): void {
     if (previewEnabled) {
         frameWrapEl.style.display = 'flex';
         const streamKey = ensureStreamCacheScope();
+        const step = quantizeStepSeconds(duration);
         const qTime = quantizeTime(targetTime, duration);
         const cacheKey = makeCacheKey(streamKey, qTime, previewW);
         const cached = thumbCache.get(cacheKey);
@@ -350,15 +438,22 @@ function updatePreviewAtPointer(slider: HTMLElement, clientX: number): void {
         if (cached) {
             applyThumbToDom(cached);
         } else {
-            const defaultH = lastDisplayFrameSize
-                ? Math.round((previewW * lastDisplayFrameSize.height) / lastDisplayFrameSize.width)
-                : Math.round((previewW * 9) / 16);
-            frameWrapEl.style.width = `${previewW}px`;
-            frameWrapEl.style.height = `${defaultH}px`;
-            if (!imgEl.getAttribute('src')) {
-                imgEl.style.opacity = '0';
+            const nearestTol = Math.min(20, Math.max(step * 1.5, duration / 100));
+            const nearest = findNearestCachedThumbnail(streamKey, targetTime, previewW, nearestTol);
+            if (nearest) {
+                applyThumbToDom(nearest);
+                if (Math.abs(nearest.time - targetTime) > step) {
+                    dispatchThumbnailRequest(targetTime, previewW);
+                }
+            } else {
+                const defaultH = lastDisplayFrameSize
+                    ? Math.round((previewW * lastDisplayFrameSize.height) / lastDisplayFrameSize.width)
+                    : Math.round((previewW * 9) / 16);
+                frameWrapEl.style.width = `${previewW}px`;
+                frameWrapEl.style.height = `${defaultH}px`;
+                clearDisplayedThumbnail();
+                dispatchThumbnailRequest(targetTime, previewW);
             }
-            dispatchThumbnailRequest(targetTime, previewW);
         }
     } else {
         frameWrapEl.style.display = 'none';
@@ -422,6 +517,7 @@ export function setupThumbnailPreview(): void {
             if (oldest !== undefined) thumbCache.delete(oldest);
         }
         const entry: CachedThumbnail = {
+            time: payload.time,
             dataUrl: payload.dataUrl,
             width: payload.width || NORMAL_PREVIEW_WIDTH,
             height: payload.height || Math.round((NORMAL_PREVIEW_WIDTH * 9) / 16)
@@ -429,9 +525,11 @@ export function setupThumbnailPreview(): void {
         thumbCache.set(cacheKey, entry);
 
         if (isVisible && previewEnabled && lastHoveredTime >= 0) {
+            const step = quantizeStepSeconds(duration);
             const delta = Math.abs(payload.time - lastHoveredTime);
-            const maxTolerance = Math.max(2.5, duration * 0.015);
-            if (delta <= maxTolerance || !imgEl?.getAttribute('src')) {
+            const maxTolerance = Math.max(step * 1.25, Math.min(15.0, duration * 0.005));
+            const hoveredQTime = quantizeTime(lastHoveredTime, duration);
+            if (qTime === hoveredQTime || delta <= maxTolerance) {
                 applyThumbToDom(entry);
             }
         }

@@ -16,6 +16,8 @@ import { setupThumbnailPreview, updateThumbnailPreviewData } from './player/thum
 import { setupShaderControls, updateShaderControlsData } from './player/shaderControls';
 import { setupStatsOverlay } from './player/statsOverlay';
 import { setupChapterMarkers, updateChapterMarkersData } from './player/chapterMarkers';
+import { setupSettingsTransferHandlers, updateEnhancedSettingsData } from './settings/enhancedSettings';
+import { setupKeyboardNavigationFix } from './navigation/keyboardNavFix';
 import { EnhancedData } from './types';
 
 (function () {
@@ -30,6 +32,7 @@ import { EnhancedData } from './types';
 
     // Initialize subsystems
     setupPermanentCore();
+    setupKeyboardNavigationFix();
     setupLogger();
     setupFetchInterceptor();
     setupEnhancedApi();
@@ -41,6 +44,7 @@ import { EnhancedData } from './types';
     setupShaderControls();
     setupStatsOverlay();
     setupChapterMarkers();
+    setupSettingsTransferHandlers();
     injectFallbackStyles();
 
     let currentData: EnhancedData = {
@@ -60,6 +64,7 @@ import { EnhancedData } from './types';
         updateThumbnailPreviewData(data);
         updateShaderControlsData(data);
         updateChapterMarkersData(data);
+        updateEnhancedSettingsData(data);
         updateShellPreferencesData(data);
         if (data.serverStatus) {
             updateServerManagerData(data.serverStatus);
