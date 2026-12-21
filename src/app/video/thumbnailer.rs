@@ -749,8 +749,7 @@ fn run_thumbnail_loop(
             }
 
             // Preempt stale in-flight seek when user requests a new hover spot.
-            if let (Some((req_time, req_width)), Some(ref seek)) =
-                (pending_request, in_flight.as_ref())
+            if let (Some((req_time, req_width)), Some(seek)) = (pending_request, in_flight.as_ref())
             {
                 let new_qkey = quantize_time(req_time, duration);
                 if seek.is_precache
