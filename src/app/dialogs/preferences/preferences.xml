@@ -19,6 +19,15 @@
                         </child>
 
                         <child>
+                            <object class="AdwSwitchRow" id="close_to_tray">
+                                <property name="title" translatable="yes">Close to system tray</property>
+                                <property name="subtitle" translatable="yes">Hide the window to the system tray instead of quitting when closed</property>
+
+                                <signal name="notify::active" handler="on_close_to_tray_changed" swapped="true"/>
+                            </object>
+                        </child>
+
+                        <child>
                             <object class="AdwSwitchRow" id="native_titlebar">
                                 <property name="title" translatable="yes">Native window titlebar (Server-Side / OS frame)</property>
                                 <property name="subtitle" translatable="yes">Disable the built-in titlebar (CSD) and let the OS window manager draw a native titlebar (SSD). Best supported on X11. Requires restarting the application</property>

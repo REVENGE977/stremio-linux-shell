@@ -1,6 +1,6 @@
 export interface PermanentCoreType {
     getState: ((model: string) => any) | null;
-    dispatch: ((action: any) => void) | null;
+    dispatch: ((action: any, model?: string) => void) | null;
 }
 
 export const PermanentCore: PermanentCoreType = {
@@ -53,7 +53,7 @@ export function getActiveGetState(): ((model: string) => any) | null {
     return (PermanentCore.getState && !isOurWrapper(PermanentCore.getState)) ? PermanentCore.getState : null;
 }
 
-export function getActiveDispatch(): ((action: any) => void) | null {
+export function getActiveDispatch(): ((action: any, model?: string) => void) | null {
     if (originalServices && originalServices.core) {
         const t = originalServices.core.transport;
         if (t && typeof t.dispatch === 'function' && !isOurWrapper(t.dispatch)) {
@@ -89,11 +89,11 @@ export function createGetStateWrapper(): (m: string) => any {
     return fn;
 }
 
-export function createDispatchWrapper(): (a: any) => void {
-    const fn: any = function (a: any) {
+export function createDispatchWrapper(): (a: any, model?: string) => void {
+    const fn: any = function (a: any, model?: string) {
         const target = getActiveDispatch();
         if (target && !isOurWrapper(target)) {
-            return target(a);
+            return model !== undefined ? target(a, model) : target(a);
         }
         return null;
     };

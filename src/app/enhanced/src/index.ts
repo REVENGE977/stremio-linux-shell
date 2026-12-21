@@ -1,6 +1,6 @@
 import { setupPermanentCore } from './core/permanentCore';
 import { setupLogger } from './utils/logger';
-import { setupFetchInterceptor } from './network/fetchInterceptor';
+import { setupFetchInterceptor, updateSubtitleProxyUrl } from './network/fetchInterceptor';
 import { setupEnhancedApi, updateApiData, syncLocalStorage } from './api/stremioEnhancedApi';
 import { setupVideoBridge, ensureBridgeVideo } from './bridge/videoBridge';
 import { setupTransparencyBridge } from './bridge/transparencyBridge';
@@ -16,8 +16,14 @@ import { setupThumbnailPreview, updateThumbnailPreviewData } from './player/thum
 import { setupShaderControls, updateShaderControlsData } from './player/shaderControls';
 import { setupStatsOverlay } from './player/statsOverlay';
 import { setupChapterMarkers, updateChapterMarkersData } from './player/chapterMarkers';
+import { setupPlaybackEnhancements, updatePlaybackEnhancementsData } from './player/aspectRatio';
+import { setupSubtitleSizeControl, updateSubtitleSizeData } from './player/subtitleSizeControl';
+import { setupExternalPlayer, updateExternalPlayerData, checkExternalPlayer } from './player/externalPlayer';
 import { setupSettingsTransferHandlers, updateEnhancedSettingsData } from './settings/enhancedSettings';
 import { setupKeyboardNavigationFix } from './navigation/keyboardNavFix';
+import { setupControllerShim } from './controller/controllerShim';
+import { setupControllerEngine } from './controller/controllerEngine';
+import { setupControllerBadges } from './controller/controllerBadges';
 import { EnhancedData } from './types';
 
 (function () {
@@ -33,6 +39,7 @@ import { EnhancedData } from './types';
     // Initialize subsystems
     setupPermanentCore();
     setupKeyboardNavigationFix();
+    setupControllerShim();
     setupLogger();
     setupFetchInterceptor();
     setupEnhancedApi();
@@ -44,6 +51,11 @@ import { EnhancedData } from './types';
     setupShaderControls();
     setupStatsOverlay();
     setupChapterMarkers();
+    setupPlaybackEnhancements();
+    setupSubtitleSizeControl();
+    setupExternalPlayer();
+    setupControllerEngine();
+    setupControllerBadges();
     setupSettingsTransferHandlers();
     injectFallbackStyles();
 
@@ -64,6 +76,10 @@ import { EnhancedData } from './types';
         updateThumbnailPreviewData(data);
         updateShaderControlsData(data);
         updateChapterMarkersData(data);
+        updatePlaybackEnhancementsData(data);
+        updateSubtitleSizeData(data);
+        updateExternalPlayerData(data);
+        updateSubtitleProxyUrl(data);
         updateEnhancedSettingsData(data);
         updateShellPreferencesData(data);
         if (data.serverStatus) {
@@ -126,22 +142,26 @@ import { EnhancedData } from './types';
     window.addEventListener('hashchange', () => {
         ensureBridgeVideo();
         checkSettings();
+        checkExternalPlayer();
     });
     window.addEventListener('popstate', () => {
         ensureBridgeVideo();
         checkSettings();
+        checkExternalPlayer();
     });
     window.addEventListener('DOMContentLoaded', () => {
         ensureBridgeVideo();
         ensureActiveTheme();
         loadEnabledPlugins();
         checkSettings();
+        checkExternalPlayer();
     });
     window.addEventListener('load', () => {
         ensureBridgeVideo();
         ensureActiveTheme();
         loadEnabledPlugins();
         checkSettings();
+        checkExternalPlayer();
     });
 
     // Request fresh data from Rust immediately on startup

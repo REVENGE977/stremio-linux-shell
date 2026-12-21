@@ -192,6 +192,12 @@ impl Window {
         });
     }
 
+    pub fn connect_fullscreen<T: Fn(bool) + 'static>(&self, callback: T) {
+        self.connect_fullscreened_notify(move |window| {
+            callback(window.is_fullscreen());
+        });
+    }
+
     fn request_backgound(&self) {
         self.imp().request_backgound();
     }

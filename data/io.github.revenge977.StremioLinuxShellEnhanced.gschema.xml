@@ -5,6 +5,10 @@
             <default>true</default>
             <summary>Remember window state</summary>
         </key>
+        <key name="close-to-tray" type="b">
+            <default>true</default>
+            <summary>Minimize to system tray when closing the window</summary>
+        </key>
         <key name="window-maximized" type="b">
             <default>false</default>
             <summary>Maximized state of the window</summary>

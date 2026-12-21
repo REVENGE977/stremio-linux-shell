@@ -14,7 +14,7 @@ use libmpv2::{
 };
 use shellexpand::tilde;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     env,
     ffi::CStr,
@@ -289,6 +289,12 @@ pub struct Video {
     render_context: RefCell<Option<RenderContext>>,
     observed_properties: RefCell<PropertyObserverRegistry>,
     stream_tracker: RefCell<StreamTracker>,
+    has_user_display_fps_override: Cell<bool>,
+    display_refresh_rate: Cell<f64>,
+    frame_interpolation: Cell<bool>,
+    aspect_ratio: RefCell<String>,
+    sub_scale_override: Cell<Option<f64>>,
+    last_stremio_sub_scale: Cell<Option<f64>>,
 }
 
 impl Default for Video {
@@ -331,6 +337,11 @@ impl Default for Video {
         })
         .expect("Failed to create mpv");
 
+        let has_user_display_fps_override = mpv
+            .get_property::<f64>("display-fps-override")
+            .ok()
+            .is_some_and(|v| v.is_finite() && v > 0.0);
+
         mpv.disable_deprecated_events().ok();
 
         Self {
@@ -338,6 +349,12 @@ impl Default for Video {
             render_context: Default::default(),
             observed_properties: RefCell::new(PropertyObserverRegistry::default()),
             stream_tracker: RefCell::new(StreamTracker::default()),
+            has_user_display_fps_override: Cell::new(has_user_display_fps_override),
+            display_refresh_rate: Cell::new(0.0),
+            frame_interpolation: Cell::new(false),
+            aspect_ratio: RefCell::new("default".to_string()),
+            sub_scale_override: Cell::new(None),
+            last_stremio_sub_scale: Cell::new(None),
         }
     }
 }
@@ -423,6 +440,126 @@ impl Video {
         if let Err(e) = self.mpv.borrow().set_property(name, value) {
             error!("Failed to set property {name}: {e}");
         }
+    }
+
+    pub fn detect_display_refresh_rate(&self) -> f64 {
+        let obj = self.obj();
+        let monitor = obj
+            .native()
+            .and_then(|n| n.surface())
+            .and_then(|s| s.display().monitor_at_surface(&s))
+            .or_else(|| {
+                obj.display()
+                    .monitors()
+                    .item(0)
+                    .and_then(|item| item.downcast::<gtk::gdk::Monitor>().ok())
+            });
+
+        if let Some(monitor) = monitor {
+            let mhz = monitor.refresh_rate();
+            if mhz > 0 {
+                let hz = f64::from(mhz) / 1000.0;
+                if (10.0..=1000.0).contains(&hz) {
+                    return hz;
+                }
+            }
+        }
+        60.0
+    }
+
+    pub fn sync_display_refresh_rate(&self) {
+        if self.has_user_display_fps_override.get() {
+            return;
+        }
+        let next_rate = self.detect_display_refresh_rate();
+        if (next_rate - self.display_refresh_rate.get()).abs() < 0.001 {
+            return;
+        }
+        self.display_refresh_rate.set(next_rate);
+        if let Err(e) = self
+            .mpv
+            .borrow()
+            .set_property("display-fps-override", next_rate)
+        {
+            warn!("Failed to set display-fps-override={next_rate}: {e}");
+        }
+    }
+
+    pub fn set_frame_interpolation(&self, enabled: bool) {
+        self.frame_interpolation.set(enabled);
+        if enabled {
+            self.sync_display_refresh_rate();
+            let mpv = self.mpv.borrow();
+            if let Err(e) = mpv.set_property("video-sync", "display-resample") {
+                warn!("Failed to set video-sync=display-resample: {e}");
+            }
+            if let Err(e) = mpv.set_property("interpolation", true) {
+                warn!("Failed to set interpolation=yes: {e}");
+            }
+            if let Err(e) = mpv.set_property("tscale", "oversample") {
+                warn!("Failed to set tscale=oversample: {e}");
+            }
+        } else {
+            let mpv = self.mpv.borrow();
+            if let Err(e) = mpv.set_property("interpolation", false) {
+                warn!("Failed to set interpolation=no: {e}");
+            }
+            if let Err(e) = mpv.set_property("video-sync", "audio") {
+                warn!("Failed to set video-sync=audio: {e}");
+            }
+        }
+        self.obj().queue_render();
+    }
+
+    pub fn set_aspect_ratio(&self, ratio: &str) {
+        let normalized = match ratio {
+            "16:9" | "16:10" | "21:9" | "4:3" | "fill" => ratio,
+            _ => "default",
+        };
+        *self.aspect_ratio.borrow_mut() = normalized.to_string();
+
+        let mpv = self.mpv.borrow();
+        match normalized {
+            "fill" => {
+                let _ = mpv.set_property("video-aspect-override", "no");
+                let _ = mpv.set_property("video-aspect-mode", "container");
+                let _ = mpv.set_property("panscan", 1.0_f64);
+            }
+            "default" => {
+                let _ = mpv.set_property("panscan", 0.0_f64);
+                let _ = mpv.set_property("video-aspect-override", "no");
+                let _ = mpv.set_property("video-aspect-mode", "container");
+            }
+            custom => {
+                let _ = mpv.set_property("panscan", 0.0_f64);
+                let _ = mpv.set_property("video-aspect-override", custom);
+            }
+        }
+        self.obj().queue_render();
+    }
+
+    pub fn set_sub_scale_override(&self, scale: Option<f64>, restore_default: bool) {
+        let valid = scale.filter(|v| v.is_finite() && (0.05..=10.0).contains(v));
+        self.sub_scale_override.set(valid);
+        let mpv = self.mpv.borrow();
+        if let Some(s) = valid {
+            if let Err(e) = mpv.set_property("sub-scale", s) {
+                warn!("Failed to set sub-scale={s}: {e}");
+            }
+        } else if restore_default {
+            let fallback = self.last_stremio_sub_scale.get().unwrap_or(1.0);
+            if let Err(e) = mpv.set_property("sub-scale", fallback) {
+                warn!("Failed to restore sub-scale={fallback}: {e}");
+            }
+        }
+    }
+
+    pub fn handle_shell_sub_scale(&self, value: f64) {
+        if value.is_finite() {
+            self.last_stremio_sub_scale.set(Some(value));
+        }
+        let target = self.sub_scale_override.get().unwrap_or(value);
+        self.set_property("sub-scale", target);
     }
 
     pub fn set_glsl_shaders(&self, paths: &[std::path::PathBuf]) {
@@ -526,7 +663,10 @@ impl Video {
             output_height,
             container_fps: get_f64("container-fps"),
             estimated_vf_fps: get_f64("estimated-vf-fps"),
-            display_fps: get_f64("display-fps"),
+            display_fps: get_f64("display-fps").filter(|&v| v > 0.0).or_else(|| {
+                let cached = self.display_refresh_rate.get();
+                (cached > 0.0).then_some(cached)
+            }),
             hwdec_current: get_str("hwdec-current"),
             video_bitrate: get_f64("video-bitrate"),
             color_primaries: get_str("video-params/primaries"),
@@ -753,6 +893,17 @@ impl WidgetImpl for Video {
             });
 
             *self.render_context.borrow_mut() = Some(render_context);
+        }
+
+        self.sync_display_refresh_rate();
+        if let Some(surface) = object.native().and_then(|n| n.surface()) {
+            surface.connect_enter_monitor(clone!(
+                #[weak(rename_to = video)]
+                self,
+                move |_, _| {
+                    video.sync_display_refresh_rate();
+                }
+            ));
         }
     }
 

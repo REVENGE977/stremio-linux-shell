@@ -80,10 +80,10 @@
     return fn;
   }
   function createDispatchWrapper() {
-    const fn = function(a) {
+    const fn = function(a, model) {
       const target = getActiveDispatch();
       if (target && !isOurWrapper(target)) {
-        return target(a);
+        return model !== void 0 ? target(a, model) : target(a);
       }
       return null;
     };
@@ -181,19 +181,19 @@
     return new Promise((resolve, reject) => {
       const elm = document.querySelector(selector);
       if (elm) return resolve(elm);
-      const observer3 = new MutationObserver(() => {
+      const observer4 = new MutationObserver(() => {
         const found = document.querySelector(selector);
         if (found) {
-          observer3.disconnect();
+          observer4.disconnect();
           resolve(found);
         }
       });
-      observer3.observe(document.body || document.documentElement, {
+      observer4.observe(document.body || document.documentElement, {
         childList: true,
         subtree: true
       });
       setTimeout(() => {
-        observer3.disconnect();
+        observer4.disconnect();
         reject(new Error("Timeout waiting for: " + selector));
       }, timeout);
     });
@@ -430,6 +430,29 @@
 
   // src/network/fetchInterceptor.ts
   var pendingHttpRequests = /* @__PURE__ */ new Map();
+  var subtitleProxyBaseUrl = null;
+  function updateSubtitleProxyUrl(data) {
+    if (typeof data.subtitleProxyUrl === "string" && data.subtitleProxyUrl.trim()) {
+      subtitleProxyBaseUrl = data.subtitleProxyUrl.trim();
+    }
+  }
+  function isSubtitleRequestUrl(rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      const host = parsed.hostname.toLowerCase();
+      if ((host === "127.0.0.1" || host === "localhost") && parsed.port === "11470" && parsed.pathname === "/subtitles.vtt") {
+        return true;
+      }
+      return /^subs\d*\.strem\.io$/i.test(host);
+    } catch {
+      return false;
+    }
+  }
+  function maybeWrapSubtitleUrl(rawUrl) {
+    if (!subtitleProxyBaseUrl || !isSubtitleRequestUrl(rawUrl)) return rawUrl;
+    if (rawUrl.startsWith(subtitleProxyBaseUrl)) return rawUrl;
+    return `${subtitleProxyBaseUrl}?url=${encodeURIComponent(rawUrl)}`;
+  }
   function setupFetchInterceptor() {
     window.__receiveHttpResponse = function(id, status, bodyText) {
       const resolver = pendingHttpRequests.get(id);
@@ -482,8 +505,15 @@
       const url = typeof resource === "string" ? resource : resource?.url;
       const isGet = !init || !init.method || init.method.toUpperCase() === "GET";
       const isHttp = url && (url.startsWith("http://") || url.startsWith("https://"));
+      let effectiveResource = resource;
+      if (isHttp && isGet && typeof url === "string") {
+        const wrapped = maybeWrapSubtitleUrl(url);
+        if (wrapped !== url) {
+          effectiveResource = typeof resource === "string" ? wrapped : new Request(wrapped, resource instanceof Request ? resource : void 0);
+        }
+      }
       try {
-        const res = await originalFetch(resource, cleanInit);
+        const res = await originalFetch(effectiveResource, cleanInit);
         if (isHttp && isGet && (res.status >= 300 && res.status < 400 || res.status === 403)) {
           console.log(`[Enhanced Fetch] Direct fetch returned status ${res.status} for ${url}, trying Rust proxy fallback...`);
           try {
@@ -5700,7 +5730,40 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       reloadToLocalStreamingServer: function() {
         reloadToLocalStreamingServer();
       },
-      applyTheme: function(fileName) {
+      applyTheme: async function(fileName) {
+        if (fileName && fileName !== "Default") {
+          const targetName = fileName.toLowerCase();
+          const themesList = currentEnhancedData5.themes && currentEnhancedData5.themes.length > 0 ? currentEnhancedData5.themes : window.__INITIAL_ENHANCED_DATA__?.themes || [];
+          const foundTheme = themesList.find((t) => (t.fileName || "").toLowerCase() === targetName);
+          const reqs = Array.isArray(foundTheme?.requirements) ? foundTheme.requirements : [];
+          if (reqs.length > 0) {
+            const enabledSet = /* @__PURE__ */ new Set();
+            (currentEnhancedData5.plugins || []).forEach((p) => {
+              if (p.enabled) {
+                enabledSet.add(p.fileName.toLowerCase());
+                const base = p.fileName.replace(/\.plugin\.js$/i, "").replace(/\.js$/i, "").toLowerCase();
+                if (base) enabledSet.add(base);
+              }
+            });
+            const missing = reqs.filter((req) => {
+              const lower = req.toLowerCase();
+              const base = lower.replace(/\.plugin\.js$/i, "").replace(/\.js$/i, "");
+              return !enabledSet.has(lower) && !enabledSet.has(base);
+            });
+            if (missing.length > 0) {
+              const formattedList = missing.map((p) => `\u2022 ${p}`).join("\n");
+              await modalManager.showAlert(
+                "warning",
+                "Missing Required Plugins",
+                `The theme "${foundTheme?.name || fileName}" requires the following plugins to be installed and enabled first:
+
+${formattedList}`,
+                ["OK"]
+              );
+              return;
+            }
+          }
+        }
         applyThemeUI(fileName);
         postEnhancedMessage("applyTheme", { fileName });
       },
@@ -5857,13 +5920,42 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   var SETTINGS_STYLE_ID = "enhanced-settings-style";
   var SETTINGS_STYLES = `
 .enhanced-page-container { display: none; }
-.enhanced-open .enhanced-page-container { display: block; }
-.enhanced-open .enhanced-settings-pane > :not(.enhanced-page-container) { display: none !important; }
+.enhanced-open:not(.enhanced-searching) .enhanced-page-container { display: block; }
+.enhanced-open:not(.enhanced-searching) .enhanced-settings-pane > :not(.enhanced-page-container) { display: none !important; }
+
+.enhanced-back-link {
+    display: none;
+    align-items: center;
+    gap: 0.35rem;
+    align-self: flex-start;
+    padding: 0.35rem 0.75rem 0.35rem 0.4rem;
+    margin-bottom: 0.25rem;
+    border-radius: var(--border-radius, 0.75rem);
+    color: var(--foreground-color-secondary, rgba(255, 255, 255, 0.7));
+    font-size: 0.95rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 0.15s, background-color 0.15s;
+}
+.enhanced-back-link:hover {
+    color: var(--foreground-color-primary, var(--primary-foreground-color, #fff));
+    background: var(--surface-background-color, var(--overlay-color, rgba(255, 255, 255, 0.08)));
+}
+.enhanced-back-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+}
+[class*="settings-content-"]:not(:has(> nav)) .enhanced-back-link {
+    display: inline-flex;
+}
 
 #enhanced[data-show="themes"] > .enhanced-category:not([data-category="themes"]),
 #enhanced[data-show="plugins"] > .enhanced-category:not([data-category="plugins"]),
 #enhanced[data-show="marketplace"] > .enhanced-category:not([data-category="marketplace"]),
 #enhanced[data-show="player"] > .enhanced-category:not([data-category="player"]),
+#enhanced[data-show="controller"] > .enhanced-category:not([data-category="controller"]),
 #enhanced[data-show="general"] > .enhanced-category:not([data-category="general"]),
 #enhanced[data-show="server"] > .enhanced-category:not([data-category="server"]),
 #enhanced[data-show="preferences"] > .enhanced-category:not([data-category="preferences"]),
@@ -6119,7 +6211,440 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     flex: 1 1 100% !important;
     box-sizing: border-box;
 }
+#enhanced .enhanced-button:focus-visible,
+#enhanced .enhanced-link:focus-visible,
+#enhanced .enhanced-icon-button:focus-visible,
+#enhanced .enhanced-shader-card:focus-visible,
+#enhanced .modActionBtn:focus-visible,
+#enhanced .marketplace-repo-btn:focus-visible,
+#enhanced .toggle-container-lZfHP:focus-visible,
+#enhanced .button-container-zVLH6:focus-visible,
+#enhanced select:focus-visible,
+#enhanced input:focus-visible {
+    outline: 2px solid var(--accent-color, var(--primary-accent-color, #7b5bf5)) !important;
+    outline-offset: 2px !important;
+}
+#enhanced .marketplace-item-card:focus-within,
+#enhanced .enhanced-option:focus-within {
+    border-color: var(--accent-color, var(--primary-accent-color, #7b5bf5)) !important;
+}
+.enhanced-search-result {
+    position: relative;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 4.25rem;
+    padding: 0.75rem 1.25rem;
+    color: var(--foreground-color-primary, var(--primary-foreground-color, #fff));
+    text-decoration: none;
+    box-sizing: border-box;
+    cursor: pointer;
+    border-radius: 0.75rem;
+    transition: background-color 0.15s;
+}
+.enhanced-search-result:hover,
+.enhanced-search-result:focus-visible {
+    background-color: var(--surface-background-color, rgba(255, 255, 255, 0.08));
+}
+.enhanced-search-result-text {
+    flex: 1;
+    min-width: 0;
+}
+.enhanced-search-result-label {
+    line-height: 1.4;
+}
+.enhanced-search-result-crumb {
+    margin-top: 0.1rem;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    opacity: 0.6;
+}
+.enhanced-search-result-chevron {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    opacity: 0.6;
+}
+@keyframes enhancedSearchHitPulse {
+    0% { box-shadow: 0 0 0 2px var(--accent-color, var(--primary-accent-color, #7b5bf5)); background-color: rgba(123, 91, 245, 0.22); }
+    100% { box-shadow: 0 0 0 0 transparent; }
+}
+.enhanced-search-hit {
+    animation: enhancedSearchHitPulse 1.8s ease-out;
+}
 `;
+
+  // src/components/settings/settingsSearch.ts
+  var ENHANCED_ROUTE = "#/settings/enhanced";
+  var SETTINGS_CONTENT_SELECTOR = '[class*="settings-content-"]';
+  var SETTINGS_SEARCH_INPUT_SELECTOR = '[class*="search-field-"] input, input[type="search"]';
+  var SETTINGS_RESULTS_SELECTOR = '[class*="results-"]';
+  var SETTINGS_RESULTS_GROUP_SELECTOR = 'section[class*="group-"], [class*="group-"]';
+  var SETTINGS_RESULTS_COUNT_SELECTOR = '[class*="count-"]';
+  var SETTINGS_RESULTS_EMPTY_SELECTOR = '[class*="empty-"]';
+  var CHEVRON_SVG = `<svg viewBox="0 0 512 512" aria-hidden="true"><path d="M184 112l144 144-144 144" style="fill:none;stroke:currentcolor;stroke-linecap:round;stroke-linejoin:round;stroke-width:48"></path></svg>`;
+  var RESULT_ATTR = "data-enhanced-search-result";
+  var SEARCH_ID_ATTR = "data-enhanced-search-id";
+  var HIDDEN_EMPTY_ATTR = "data-enhanced-hidden-empty";
+  var ORIG_COUNT_ATTR = "data-enhanced-orig-count";
+  var ORIG_QUERY_ATTR = "data-enhanced-orig-query";
+  var RENDER_KEY_ATTR = "data-enhanced-search-key";
+  var navSummaries = [];
+  var attachedContent = null;
+  var inputListener = null;
+  var keydownListener = null;
+  var hitTimer = null;
+  function cleanText(text) {
+    return (text ?? "").replace(/\s+/g, " ").trim();
+  }
+  function getSearchInput(content) {
+    const inputs = Array.from(content.querySelectorAll(SETTINGS_SEARCH_INPUT_SELECTOR));
+    for (const input of inputs) {
+      if (!input.closest("#enhanced")) return input;
+    }
+    return null;
+  }
+  function collectSearchEntries() {
+    const entries = [];
+    const seen = /* @__PURE__ */ new Set();
+    const page = document.getElementById("enhanced");
+    for (const item of navSummaries) {
+      const key = `cat:${item.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({
+        id: key,
+        category: item.id,
+        label: item.label,
+        crumb: "Stremio Enhanced",
+        keywords: `${item.id} ${item.label} ${item.summary ?? ""}`.toLowerCase()
+      });
+    }
+    if (!page) return entries;
+    let autoIdx = 0;
+    const ensureTargetId = (el, category, hint) => {
+      const existing = el.getAttribute(SEARCH_ID_ATTR);
+      if (existing) return existing;
+      const slug = hint.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || String(++autoIdx);
+      let candidate = `${category}-${slug}`;
+      while (seen.has(`id:${candidate}`)) {
+        candidate = `${category}-${slug}-${++autoIdx}`;
+      }
+      el.setAttribute(SEARCH_ID_ATTR, candidate);
+      return candidate;
+    };
+    const categories = Array.from(page.querySelectorAll(":scope > .enhanced-category"));
+    for (const categoryEl of categories) {
+      const category = categoryEl.getAttribute("data-category") || "";
+      if (!category) continue;
+      const categoryTitle = cleanText(categoryEl.querySelector("h2")?.textContent) || category;
+      const options = Array.from(categoryEl.querySelectorAll(".enhanced-option"));
+      for (const opt of options) {
+        const labelEl = opt.querySelector(".enhanced-option-label");
+        const descEl = opt.querySelector(".enhanced-option-description");
+        const label = cleanText(labelEl?.textContent);
+        const desc = cleanText(descEl?.textContent);
+        const buttons = Array.from(opt.querySelectorAll('button, .enhanced-button, [role="button"]'));
+        const buttonTexts = buttons.map((b) => cleanText(b.textContent || b.getAttribute("title"))).filter(Boolean);
+        const selectOptions = Array.from(opt.querySelectorAll("select option")).map((o) => cleanText(o.textContent)).filter(Boolean);
+        if (label) {
+          const targetId = ensureTargetId(opt, category, label);
+          const key = `id:${targetId}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            entries.push({
+              id: targetId,
+              category,
+              label,
+              crumb: `Stremio Enhanced \u203A ${categoryTitle}`,
+              keywords: `${category} ${categoryTitle} ${label} ${desc} ${buttonTexts.join(" ")} ${selectOptions.join(" ")}`.toLowerCase()
+            });
+          }
+        } else {
+          for (const btn of buttons) {
+            const btnLabel = cleanText(btn.textContent || btn.getAttribute("title"));
+            if (!btnLabel) continue;
+            const targetId = ensureTargetId(btn, category, btnLabel);
+            const key = `id:${targetId}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              entries.push({
+                id: targetId,
+                category,
+                label: btnLabel,
+                crumb: `Stremio Enhanced \u203A ${categoryTitle}`,
+                keywords: `${category} ${categoryTitle} ${btnLabel} ${cleanText(btn.getAttribute("title"))}`.toLowerCase()
+              });
+            }
+          }
+        }
+      }
+      const shaderCards = Array.from(categoryEl.querySelectorAll(".enhanced-shader-card"));
+      for (const card of shaderCards) {
+        const name = cleanText(card.querySelector(".enhanced-shader-card-name")?.textContent);
+        if (!name) continue;
+        const desc = cleanText(card.querySelector(".enhanced-shader-card-desc")?.textContent);
+        const targetId = ensureTargetId(card, category, `shader-${name}`);
+        const key = `id:${targetId}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          entries.push({
+            id: targetId,
+            category,
+            label: name,
+            crumb: `Stremio Enhanced \u203A ${categoryTitle} \u203A Shaders`,
+            keywords: `shader upscaling glsl ${category} ${categoryTitle} ${name} ${desc}`.toLowerCase()
+          });
+        }
+      }
+      const modCards = Array.from(
+        categoryEl.querySelectorAll('#enhanced-themes-list [name$="-box"], #enhanced-plugins-list [name$="-box"]')
+      );
+      for (const card of modCards) {
+        const name = cleanText(card.querySelector('[class*="name-"]')?.textContent);
+        if (!name) continue;
+        const desc = cleanText(card.querySelector('[class*="description-"]')?.textContent);
+        const targetId = ensureTargetId(card, category, name);
+        const key = `id:${targetId}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          entries.push({
+            id: targetId,
+            category,
+            label: name,
+            crumb: `Stremio Enhanced \u203A ${categoryTitle}`,
+            keywords: `${category} ${categoryTitle} ${name} ${desc}`.toLowerCase()
+          });
+        }
+      }
+    }
+    return entries;
+  }
+  function matchEntries(entries, query) {
+    const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return [];
+    const scored = [];
+    for (const entry of entries) {
+      const haystack = `${entry.label} ${entry.crumb} ${entry.keywords}`.toLowerCase();
+      if (!tokens.every((token) => haystack.includes(token))) continue;
+      const labelLower = entry.label.toLowerCase();
+      const fullQuery = tokens.join(" ");
+      let score = 0;
+      if (labelLower === fullQuery) score = 100;
+      else if (labelLower.startsWith(fullQuery)) score = 75;
+      else if (labelLower.includes(fullQuery)) score = 50;
+      else if (tokens.every((t) => labelLower.includes(t))) score = 35;
+      else if (entry.id.startsWith("cat:")) score = 20;
+      else score = 10;
+      scored.push({ entry, score });
+    }
+    scored.sort((a, b) => b.score - a.score || a.entry.label.localeCompare(b.entry.label));
+    return scored.map((s) => s.entry);
+  }
+  function clearReactSearchInput(input) {
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    if (nativeSetter) {
+      nativeSetter.call(input, "");
+    } else {
+      input.value = "";
+    }
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function revealSearchTarget(entry) {
+    if (hitTimer !== null) {
+      window.clearTimeout(hitTimer);
+      hitTimer = null;
+    }
+    document.querySelectorAll(".enhanced-search-hit").forEach((el) => el.classList.remove("enhanced-search-hit"));
+    const attempt = (retriesLeft) => {
+      const target = entry.id.startsWith("cat:") ? document.querySelector(`#enhanced > .enhanced-category[data-category="${entry.category}"]`) : document.querySelector(`[${SEARCH_ID_ATTR}="${entry.id}"]`);
+      if (!target) {
+        if (retriesLeft > 0) {
+          window.setTimeout(() => attempt(retriesLeft - 1), 60);
+        }
+        return;
+      }
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+      target.classList.add("enhanced-search-hit");
+      const focusable = target.matches('[tabindex="0"], button, select, input') ? target : target.querySelector('[tabindex="0"], button, select, input');
+      try {
+        focusable?.focus({ preventScroll: true });
+      } catch {
+      }
+      hitTimer = window.setTimeout(() => {
+        target.classList.remove("enhanced-search-hit");
+        hitTimer = null;
+      }, 1850);
+    };
+    window.requestAnimationFrame(() => attempt(10));
+  }
+  function buildResultElement(entry, sampleNative, content) {
+    const link = document.createElement("a");
+    link.href = `${ENHANCED_ROUTE}/${entry.category}`;
+    link.setAttribute(RESULT_ATTR, "true");
+    link.setAttribute("data-enhanced-category", entry.category);
+    link.setAttribute("tabindex", "0");
+    if (sampleNative) {
+      link.className = sampleNative.className;
+      const sampleText = sampleNative.querySelector('div[class*="text-"]');
+      const sampleLabel = sampleNative.querySelector('div[class*="label-"]');
+      const sampleCrumb = sampleNative.querySelector('div[class*="crumb-"]');
+      const sampleChevron = sampleNative.querySelector("svg");
+      const textWrap = document.createElement("div");
+      textWrap.className = sampleText?.className ?? "enhanced-search-result-text";
+      const labelEl = document.createElement("div");
+      labelEl.className = sampleLabel?.className ?? "enhanced-search-result-label";
+      labelEl.textContent = entry.label;
+      const crumbEl = document.createElement("div");
+      crumbEl.className = sampleCrumb?.className ?? "enhanced-search-result-crumb";
+      crumbEl.textContent = entry.crumb;
+      textWrap.appendChild(labelEl);
+      textWrap.appendChild(crumbEl);
+      link.appendChild(textWrap);
+      if (sampleChevron) {
+        link.appendChild(sampleChevron.cloneNode(true));
+      }
+    } else {
+      link.className = "enhanced-search-result";
+      const textWrap = document.createElement("div");
+      textWrap.className = "enhanced-search-result-text";
+      const labelEl = document.createElement("div");
+      labelEl.className = "enhanced-search-result-label";
+      labelEl.textContent = entry.label;
+      const crumbEl = document.createElement("div");
+      crumbEl.className = "enhanced-search-result-crumb";
+      crumbEl.textContent = entry.crumb;
+      textWrap.appendChild(labelEl);
+      textWrap.appendChild(crumbEl);
+      link.appendChild(textWrap);
+      const chevronWrap = document.createElement("span");
+      chevronWrap.innerHTML = CHEVRON_SVG;
+      const svg = chevronWrap.firstElementChild;
+      if (svg) {
+        svg.classList.add("enhanced-search-result-chevron");
+        link.appendChild(svg);
+      }
+    }
+    const navigateToEntry = (e) => {
+      if (e instanceof MouseEvent && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const searchInput = getSearchInput(content);
+      if (searchInput) {
+        clearReactSearchInput(searchInput);
+      }
+      content.classList.remove("enhanced-searching");
+      location.hash = `${ENHANCED_ROUTE}/${entry.category}`;
+      revealSearchTarget(entry);
+    };
+    link.addEventListener("click", navigateToEntry);
+    link.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        navigateToEntry(e);
+      }
+    });
+    return link;
+  }
+  function updateResultsCount(resultsEl, nativeCount, enhancedCount, query) {
+    const countEl = resultsEl.querySelector(SETTINGS_RESULTS_COUNT_SELECTOR);
+    if (!countEl) return;
+    const total = nativeCount + enhancedCount;
+    const word = total === 1 ? "result" : "results";
+    const nextText = `${total} ${word} for "${query}"`;
+    if (countEl.getAttribute(ORIG_QUERY_ATTR) !== query) {
+      countEl.setAttribute(ORIG_QUERY_ATTR, query);
+      if (countEl.textContent !== nextText) {
+        countEl.setAttribute(ORIG_COUNT_ATTR, countEl.textContent ?? "");
+      }
+    }
+    if (enhancedCount > 0) {
+      if (countEl.textContent !== nextText) {
+        countEl.textContent = nextText;
+      }
+    } else {
+      const orig = countEl.getAttribute(ORIG_COUNT_ATTR);
+      if (orig !== null && countEl.textContent !== orig) {
+        countEl.textContent = orig;
+      }
+    }
+  }
+  var settingsSearch = {
+    setNavSummaries: (items) => {
+      navSummaries = items;
+    },
+    attach: (content) => {
+      if (attachedContent === content) return;
+      if (attachedContent && inputListener) {
+        attachedContent.removeEventListener("input", inputListener, true);
+      }
+      if (attachedContent && keydownListener) {
+        attachedContent.removeEventListener("keydown", keydownListener, true);
+      }
+      attachedContent = content;
+      inputListener = (e) => {
+        const target = e.target;
+        if (!target || target.tagName !== "INPUT") return;
+        if (!target.matches(SETTINGS_SEARCH_INPUT_SELECTOR) || target.closest("#enhanced")) return;
+        const query = target.value.trim();
+        content.classList.toggle("enhanced-searching", query.length > 0);
+        window.requestAnimationFrame(() => settingsSearch.sync(content));
+      };
+      keydownListener = (e) => {
+        if (e.key !== "Escape") return;
+        const target = e.target;
+        if (target && target.matches(SETTINGS_SEARCH_INPUT_SELECTOR) && !target.closest("#enhanced")) {
+          content.classList.remove("enhanced-searching");
+        }
+      };
+      content.addEventListener("input", inputListener, true);
+      content.addEventListener("keydown", keydownListener, true);
+    },
+    sync: (content) => {
+      const root = content ?? document.querySelector(SETTINGS_CONTENT_SELECTOR);
+      if (!root) return;
+      settingsSearch.attach(root);
+      const searchInput = getSearchInput(root);
+      const query = (searchInput?.value ?? "").trim();
+      const resultsEl = root.querySelector(SETTINGS_RESULTS_SELECTOR);
+      const isSearching = query.length > 0 && Boolean(resultsEl);
+      root.classList.toggle("enhanced-searching", isSearching);
+      if (!resultsEl || !isSearching) return;
+      const groupEl = resultsEl.querySelector(SETTINGS_RESULTS_GROUP_SELECTOR);
+      if (!groupEl) return;
+      const entries = collectSearchEntries();
+      const matches = matchEntries(entries, query);
+      const nativeRows = Array.from(
+        groupEl.querySelectorAll(`:scope > [data-page]:not([${RESULT_ATTR}])`)
+      );
+      const renderKey = `${query}|${nativeRows.length}|${matches.map((m) => m.id).join(",")}`;
+      if (resultsEl.getAttribute(RENDER_KEY_ATTR) === renderKey) {
+        return;
+      }
+      resultsEl.setAttribute(RENDER_KEY_ATTR, renderKey);
+      groupEl.querySelectorAll(`[${RESULT_ATTR}]`).forEach((el) => el.remove());
+      const emptyEl = resultsEl.querySelector(SETTINGS_RESULTS_EMPTY_SELECTOR);
+      if (matches.length > 0) {
+        if (emptyEl && !emptyEl.hasAttribute(HIDDEN_EMPTY_ATTR)) {
+          emptyEl.setAttribute(HIDDEN_EMPTY_ATTR, emptyEl.style.display);
+          emptyEl.style.display = "none";
+        }
+        const sampleNative = nativeRows[0] ?? null;
+        const fragment = document.createDocumentFragment();
+        for (const entry of matches) {
+          fragment.appendChild(buildResultElement(entry, sampleNative, root));
+        }
+        groupEl.appendChild(fragment);
+      } else if (emptyEl && emptyEl.hasAttribute(HIDDEN_EMPTY_ATTR)) {
+        emptyEl.style.display = emptyEl.getAttribute(HIDDEN_EMPTY_ATTR) || "";
+        emptyEl.removeAttribute(HIDDEN_EMPTY_ATTR);
+      }
+      updateResultsCount(resultsEl, nativeRows.length, matches.length, query);
+    }
+  };
 
   // src/utils/icons.ts
   var THEME_ICON = `<svg class="icon-TzPrK" style="width: 1.25rem; height: 1.25rem; fill: currentcolor;" viewBox="0 0 512 512">
@@ -6139,6 +6664,9 @@ Please place server.js in the folder or start Stremio Service. Would you like to
 </svg>`;
   var PLAYER_ICON = `<svg class="icon-TzPrK" style="width: 1.25rem; height: 1.25rem; fill: currentcolor;" viewBox="0 0 24 24">
     <path d="M10 16.5l6-4.5-6-4.5v9zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"></path>
+</svg>`;
+  var CONTROLLER_ICON = `<svg class="icon-TzPrK" style="width: 1.25rem; height: 1.25rem; fill: currentcolor;" viewBox="0 0 24 24">
+    <path d="M21.58 16.09l-1.09-7.66C20.21 6.46 18.52 5 16.53 5H7.47C5.48 5 3.79 6.46 3.51 8.43l-1.09 7.66C2.2 17.63 3.39 19 4.94 19c.68 0 1.32-.27 1.8-.75L9 16h6l2.25 2.25c.48.48 1.13.75 1.8.75 1.56 0 2.75-1.37 2.53-2.91zM11 11H9v2H8v-2H6v-1h2V8h1v2h2v1zm4-1c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2 3c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z"></path>
 </svg>`;
   var PREFERENCES_ICON = `<svg class="icon-TzPrK" style="width: 1.25rem; height: 1.25rem; fill: currentcolor;" viewBox="0 0 24 24">
     <path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"></path>
@@ -6161,6 +6689,2415 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   var NARROW_LIST_ICON = `<svg viewBox="0 0 24 24" style="width: 1.15rem; height: 1.15rem; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;">
     <path d="M10 5v14M14 5v14M2 12h5M5 9l3 3-3 3M22 12h-5M19 9l-3 3 3 3"></path>
 </svg>`;
+
+  // src/player/aspectRatio.ts
+  var ASPECT_RATIO_PRESETS = [
+    { id: "default", label: "Default (Auto)" },
+    { id: "16:9", label: "16:9" },
+    { id: "16:10", label: "16:10" },
+    { id: "21:9", label: "21:9 (Ultrawide)" },
+    { id: "4:3", label: "4:3" },
+    { id: "fill", label: "Crop to Fill" }
+  ];
+  var frameInterpolationEnabled = false;
+  var currentAspectRatio = "default";
+  var initialized7 = false;
+  function isPlayerRoute4() {
+    const hash = window.location.hash || "";
+    if (hash.startsWith("#/player") || hash.includes("/player/")) return true;
+    return document.querySelector('[class*="player-container"]') !== null;
+  }
+  function isEditableTarget4(target) {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName.toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
+  }
+  function isFrameInterpolationEnabled() {
+    return frameInterpolationEnabled;
+  }
+  function getAspectRatio() {
+    return currentAspectRatio;
+  }
+  function syncFrameInterpolationToggle() {
+    const toggle = document.getElementById("frameinterpolationToggle");
+    if (!toggle) return;
+    toggle.classList.toggle("checked", frameInterpolationEnabled);
+    toggle.setAttribute("aria-checked", frameInterpolationEnabled ? "true" : "false");
+  }
+  function syncAspectRatioSelect() {
+    const select = document.getElementById("aspectratioSelect");
+    if (!select) return;
+    select.value = currentAspectRatio;
+  }
+  function setFrameInterpolation(enabled) {
+    frameInterpolationEnabled = Boolean(enabled);
+    syncFrameInterpolationToggle();
+    postEnhancedMessage("setFrameInterpolation", { enabled: frameInterpolationEnabled });
+  }
+  function setAspectRatio(ratio) {
+    const valid = ASPECT_RATIO_PRESETS.some((p) => p.id === ratio) ? ratio : "default";
+    currentAspectRatio = valid;
+    syncAspectRatioSelect();
+    postEnhancedMessage("setAspectRatio", { ratio: valid });
+  }
+  function cycleAspectRatio() {
+    const idx = ASPECT_RATIO_PRESETS.findIndex((p) => p.id === currentAspectRatio);
+    const next = ASPECT_RATIO_PRESETS[(idx + 1) % ASPECT_RATIO_PRESETS.length];
+    setAspectRatio(next.id);
+    modalManager.showToast("aspectRatioToast", "Aspect Ratio", next.label, "info");
+  }
+  function updatePlaybackEnhancementsData(data) {
+    if (typeof data.frameInterpolation === "boolean") {
+      frameInterpolationEnabled = data.frameInterpolation;
+      syncFrameInterpolationToggle();
+    }
+    if (typeof data.aspectRatio === "string" && data.aspectRatio) {
+      currentAspectRatio = data.aspectRatio;
+      syncAspectRatioSelect();
+    }
+  }
+  function setupPlaybackEnhancements() {
+    if (initialized7) return;
+    initialized7 = true;
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (!isPlayerRoute4() || isEditableTarget4(e.target)) return;
+        if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "a") {
+          e.preventDefault();
+          e.stopPropagation();
+          cycleAspectRatio();
+        }
+      },
+      true
+    );
+  }
+
+  // src/player/subtitleSizeControl.ts
+  var STREMIO_SUB_SCALE_BASE = 36 / 55;
+  var SUBTITLE_SIZE_MIN_PERCENT = 10;
+  var SUBTITLE_SIZE_MAX_PERCENT = 400;
+  var DEFAULT_SUBTITLE_SIZE_STEP = 5;
+  var SUBTITLE_SIZE_STEP_PRESETS = [1, 2, 5, 10, 15, 25];
+  function percentToMpvSubScale(percent) {
+    const clamped = Math.max(SUBTITLE_SIZE_MIN_PERCENT, Math.min(SUBTITLE_SIZE_MAX_PERCENT, Math.round(percent)));
+    return Number((clamped * (STREMIO_SUB_SCALE_BASE / 100) + 1e-4).toFixed(6));
+  }
+  function mpvSubScaleToPercent(scale) {
+    return Math.round(scale / STREMIO_SUB_SCALE_BASE * 100);
+  }
+  var initialized8 = false;
+  var observer3 = null;
+  var enhanceScheduled = false;
+  var currentSubScale = null;
+  var currentPercent = 100;
+  var subtitleSizeStep = DEFAULT_SUBTITLE_SIZE_STEP;
+  var hasKnownScale = false;
+  var editingInput = null;
+  var SIZE_LABEL_RE = /\bsize\b|tamaño|taille|größe|dimensione|tamanho|размер|boyut|μέγεθ|حجم|サイズ|크기|大小/i;
+  var EXCLUDED_LABEL_RE = /\boffset\b|\bvertical\b|\bdelay\b|\bposition\b/i;
+  function isPlayerRoute5() {
+    const hash = window.location.hash || "";
+    if (hash.startsWith("#/player") || hash.includes("/player/")) return true;
+    return document.querySelector('[class*="player-container"]') !== null;
+  }
+  function getNextStep(percent, direction) {
+    const step = subtitleSizeStep;
+    if (direction < 0) {
+      const prev = Math.ceil(percent / step) * step - step;
+      return Math.max(SUBTITLE_SIZE_MIN_PERCENT, prev);
+    }
+    const next = Math.floor(percent / step) * step + step;
+    return Math.min(SUBTITLE_SIZE_MAX_PERCENT, next);
+  }
+  function setSubtitleSizeStepState(step) {
+    const rounded = Math.round(Number(step));
+    if (Number.isFinite(rounded) && rounded >= 1 && rounded <= 50) {
+      subtitleSizeStep = rounded;
+    } else {
+      subtitleSizeStep = DEFAULT_SUBTITLE_SIZE_STEP;
+    }
+    syncSubtitleSizeStepSelect();
+  }
+  function getSubtitleSizeStep() {
+    return subtitleSizeStep;
+  }
+  function syncSubtitleSizeStepSelect() {
+    const select = document.getElementById("subsizestepSelect");
+    if (!select) return;
+    const matched = Array.from(select.options).find((opt) => Number(opt.value) === subtitleSizeStep);
+    if (matched) {
+      select.value = matched.value;
+    } else {
+      const customOpt = document.createElement("option");
+      customOpt.value = String(subtitleSizeStep);
+      customOpt.textContent = `Custom (${subtitleSizeStep}%)`;
+      select.appendChild(customOpt);
+      select.value = customOpt.value;
+    }
+  }
+  function updateSubtitleSizeData(data) {
+    if (data.subScale !== void 0) {
+      setSubtitleScaleState(data.subScale ?? null);
+    }
+    if (typeof data.subSizeStep === "number") {
+      setSubtitleSizeStepState(data.subSizeStep);
+    }
+  }
+  function percentToHtmlFontSize(percent) {
+    const clamped = Math.max(SUBTITLE_SIZE_MIN_PERCENT, Math.min(SUBTITLE_SIZE_MAX_PERCENT, percent));
+    return `${(clamped / 25).toFixed(3)}vmin`;
+  }
+  function isInsideExcludedUi(el) {
+    return Boolean(
+      el.closest(
+        '#stremio-enhanced-bridge-host, #stremio-enhanced-stats-hud, #stremio-enhanced-shader-popover, [class*="control-bar"], [class*="menu-container"], [class*="nav-bar"], [class*="buffering-loader"]'
+      )
+    );
+  }
+  function applyHtmlSubtitlesSize() {
+    if (currentSubScale === null || !isPlayerRoute5()) return;
+    const targetSize = percentToHtmlFontSize(currentPercent);
+    const root = document.querySelector('[class*="video-container"]') || document.querySelector('[class*="player-container"]');
+    if (!root) return;
+    const candidates = root.querySelectorAll('[style*="font-size"], [class*="subtitle"]');
+    for (const el of Array.from(candidates)) {
+      if (isInsideExcludedUi(el)) continue;
+      const hasInlineFontSize = Boolean(el.style.fontSize);
+      const isSubtitleClass = typeof el.className === "string" && /subtitle/i.test(el.className);
+      if (!hasInlineFontSize && !isSubtitleClass) continue;
+      if (!isSubtitleClass) {
+        let inOverlay = false;
+        let curr = el;
+        while (curr && curr !== root) {
+          if (curr.style.pointerEvents === "none" || window.getComputedStyle(curr).pointerEvents === "none") {
+            inOverlay = true;
+            break;
+          }
+          curr = curr.parentElement;
+        }
+        if (!inOverlay) continue;
+      }
+      if (el.style.getPropertyValue("font-size") !== targetSize || el.style.getPropertyPriority("font-size") !== "important") {
+        el.style.setProperty("font-size", targetSize, "important");
+      }
+    }
+  }
+  function setSubtitleScaleState(subScale) {
+    currentSubScale = subScale;
+    if (typeof subScale === "number" && Number.isFinite(subScale)) {
+      currentPercent = Math.max(
+        SUBTITLE_SIZE_MIN_PERCENT,
+        Math.min(SUBTITLE_SIZE_MAX_PERCENT, mpvSubScaleToPercent(subScale))
+      );
+      hasKnownScale = true;
+    }
+    applyHtmlSubtitlesSize();
+    scheduleEnhanceSubtitlesMenu();
+  }
+  function setButtonDisabled(btn, disabled) {
+    if (disabled) {
+      btn.classList.add("disabled");
+      const saved = btn.dataset.enhancedDisabledClasses;
+      if (saved) {
+        for (const cls of saved.split(" ").filter(Boolean)) {
+          btn.classList.add(cls);
+        }
+      }
+      btn.setAttribute("aria-disabled", "true");
+      if (btn instanceof HTMLButtonElement) {
+        btn.disabled = true;
+      }
+      btn.style.pointerEvents = "";
+      btn.style.cursor = "";
+      btn.style.opacity = "";
+    } else {
+      const hashedDisabled = Array.from(btn.classList).filter((cls) => /^disabled-/i.test(cls));
+      if (hashedDisabled.length > 0) {
+        btn.dataset.enhancedDisabledClasses = hashedDisabled.join(" ");
+        for (const cls of hashedDisabled) {
+          btn.classList.remove(cls);
+        }
+      }
+      btn.classList.remove("disabled");
+      btn.setAttribute("aria-disabled", "false");
+      btn.removeAttribute("disabled");
+      if (btn instanceof HTMLButtonElement) {
+        btn.disabled = false;
+      }
+      if (!btn.hasAttribute("tabindex") || btn.getAttribute("tabindex") === "-1") {
+        btn.setAttribute("tabindex", "0");
+      }
+      btn.style.pointerEvents = "auto";
+      btn.style.cursor = "pointer";
+      btn.style.opacity = "1";
+    }
+  }
+  function findStepperRowForValue(valueEl, menu) {
+    let row = valueEl.parentElement;
+    for (let depth = 0; depth < 4 && row && row !== menu; depth++) {
+      const decByAttr = row.querySelector('[data-value="decrement"]');
+      const incByAttr = row.querySelector('[data-value="increment"]');
+      if (decByAttr && incByAttr && decByAttr !== incByAttr) {
+        return { decBtn: decByAttr, incBtn: incByAttr, row };
+      }
+      const rawBtns = Array.from(
+        row.querySelectorAll('button, [role="button"], [class*="button"], [data-value]')
+      ).filter((el) => el !== row && el !== valueEl && !el.contains(valueEl));
+      const topBtns = rawBtns.filter((el) => !rawBtns.some((other) => other !== el && other.contains(el)));
+      if (topBtns.length >= 2) {
+        const before = topBtns.filter((el) => Boolean(el.compareDocumentPosition(valueEl) & Node.DOCUMENT_POSITION_FOLLOWING));
+        const after = topBtns.filter((el) => Boolean(valueEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+        if (before.length > 0 && after.length > 0) {
+          return { decBtn: before[before.length - 1], incBtn: after[0], row };
+        }
+      }
+      const children = Array.from(row.children);
+      if (children.length === 3) {
+        const valIdx = children.findIndex((c) => c === valueEl || c.contains(valueEl));
+        if (valIdx === 1) {
+          return { decBtn: children[0], incBtn: children[2], row };
+        }
+      }
+      row = row.parentElement;
+    }
+    return null;
+  }
+  function getRowLabelText(row, menu) {
+    const parts = [];
+    const parent = row.parentElement;
+    if (parent && parent !== menu) {
+      for (const child of Array.from(parent.children)) {
+        if (child === row || child.contains(row)) continue;
+        const txt = (child.textContent || "").trim();
+        if (txt) parts.push(txt);
+      }
+      const prev = parent.previousElementSibling;
+      if (prev && !prev.querySelector('button, [role="button"], [class*="button"]')) {
+        const txt = (prev.textContent || "").trim();
+        if (txt) parts.push(txt);
+      }
+    }
+    const rowPrev = row.previousElementSibling;
+    if (rowPrev && !rowPrev.querySelector('button, [role="button"], [class*="button"]')) {
+      const txt = (rowPrev.textContent || "").trim();
+      if (txt) parts.push(txt);
+    }
+    for (const el of [row, parent]) {
+      if (!el) continue;
+      const hint = [
+        el.getAttribute("title"),
+        el.getAttribute("aria-label"),
+        el.getAttribute("data-testid"),
+        el.className
+      ].filter(Boolean).join(" ");
+      if (hint) parts.push(hint);
+    }
+    return parts.join(" ");
+  }
+  function findSubtitleSizeControl(menu) {
+    const allElements = Array.from(menu.querySelectorAll("*"));
+    const seenRows = /* @__PURE__ */ new Set();
+    const steppers = [];
+    for (const el of allElements) {
+      if (el.children.length > 0) continue;
+      const text = (el.textContent || "").trim();
+      if (!/^\d+\s*%$/.test(text)) continue;
+      const found = findStepperRowForValue(el, menu);
+      if (!found || seenRows.has(found.row)) continue;
+      seenRows.add(found.row);
+      const label = getRowLabelText(found.row, menu);
+      steppers.push({
+        refs: { decBtn: found.decBtn, incBtn: found.incBtn, valueEl: el },
+        label
+      });
+    }
+    if (steppers.length === 0) return null;
+    const byLabel = steppers.find(
+      (item) => SIZE_LABEL_RE.test(item.label) && !EXCLUDED_LABEL_RE.test(item.label)
+    );
+    if (byLabel) return byLabel.refs;
+    const nonExcluded = steppers.find((item) => !EXCLUDED_LABEL_RE.test(item.label));
+    if (nonExcluded) return nonExcluded.refs;
+    return steppers[0].refs;
+  }
+  function applySubtitlePercent(percent, refs) {
+    const clamped = Math.max(SUBTITLE_SIZE_MIN_PERCENT, Math.min(SUBTITLE_SIZE_MAX_PERCENT, Math.round(percent)));
+    const scale = percentToMpvSubScale(clamped);
+    currentPercent = clamped;
+    currentSubScale = scale;
+    hasKnownScale = true;
+    if (refs) {
+      refs.valueEl.textContent = `${clamped}%`;
+      setButtonDisabled(refs.decBtn, clamped <= SUBTITLE_SIZE_MIN_PERCENT);
+      setButtonDisabled(refs.incBtn, clamped >= SUBTITLE_SIZE_MAX_PERCENT);
+    }
+    applyHtmlSubtitlesSize();
+    postEnhancedMessage("setSubScale", { scale });
+  }
+  function bindStepButton(btn, direction, getRefs) {
+    if (btn.dataset.enhancedSubSizeBound === "true") return;
+    btn.dataset.enhancedSubSizeBound = "true";
+    const handleTrigger = (e) => {
+      const refs = getRefs();
+      if (!refs) return;
+      const valueText = (refs.valueEl.textContent || "").trim();
+      if (!/%$/.test(valueText)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (editingInput) {
+        editingInput.blur();
+      }
+      const displayedMatch = valueText.match(/^(\d+)\s*%$/);
+      const basePercent = hasKnownScale ? currentPercent : displayedMatch ? Number(displayedMatch[1]) : currentPercent;
+      const nextPercent = getNextStep(basePercent, direction);
+      if (nextPercent !== basePercent || currentSubScale === null) {
+        applySubtitlePercent(nextPercent, refs);
+      }
+    };
+    btn.addEventListener("click", handleTrigger, true);
+    btn.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        handleTrigger(e);
+      }
+    }, true);
+  }
+  function openCustomSizeInput(valueEl, getRefs) {
+    if (editingInput && editingInput.isConnected) return;
+    const parent = valueEl.parentElement;
+    if (!parent) return;
+    const displayedMatch = (valueEl.textContent || "").trim().match(/^(\d+)\s*%$/);
+    const initialPercent = hasKnownScale ? currentPercent : displayedMatch ? Number(displayedMatch[1]) : currentPercent;
+    const rect = valueEl.getBoundingClientRect();
+    const computed = window.getComputedStyle(valueEl);
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "numeric";
+    input.value = String(initialPercent);
+    input.setAttribute("aria-label", "Custom subtitle size percentage");
+    Object.assign(input.style, {
+      width: `${Math.max(48, Math.round(rect.width) + 10)}px`,
+      height: rect.height > 0 ? `${Math.round(rect.height)}px` : "28px",
+      fontSize: computed.fontSize || "inherit",
+      fontFamily: computed.fontFamily || "inherit",
+      fontWeight: computed.fontWeight || "inherit",
+      color: "#ffffff",
+      backgroundColor: "rgba(255, 255, 255, 0.14)",
+      border: "1px solid rgba(255, 255, 255, 0.45)",
+      borderRadius: "6px",
+      textAlign: "center",
+      outline: "none",
+      padding: "0 4px",
+      boxSizing: "border-box",
+      flexShrink: "0"
+    });
+    const prevDisplay = valueEl.style.display;
+    valueEl.style.display = "none";
+    parent.insertBefore(input, valueEl.nextSibling);
+    editingInput = input;
+    let finished = false;
+    const finish = (commit) => {
+      if (finished) return;
+      finished = true;
+      const raw = input.value.replace(/%/g, "").trim();
+      input.remove();
+      valueEl.style.display = prevDisplay;
+      if (editingInput === input) {
+        editingInput = null;
+      }
+      if (commit && raw !== "") {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          applySubtitlePercent(parsed, getRefs());
+          return;
+        }
+      }
+      scheduleEnhanceSubtitlesMenu();
+    };
+    input.addEventListener("click", (e) => e.stopPropagation());
+    input.addEventListener("mousedown", (e) => e.stopPropagation());
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("keyup", (e) => e.stopPropagation());
+    input.addEventListener("keypress", (e) => e.stopPropagation());
+    input.addEventListener("blur", () => finish(true));
+    input.focus();
+    input.select();
+  }
+  function bindValueClick(valueEl, getRefs) {
+    valueEl.style.cursor = "text";
+    valueEl.title = `Click to enter custom subtitle size (${SUBTITLE_SIZE_MIN_PERCENT}\u2013${SUBTITLE_SIZE_MAX_PERCENT}%)`;
+    if (valueEl.dataset.enhancedSubSizeEditBound === "true") return;
+    valueEl.dataset.enhancedSubSizeEditBound = "true";
+    valueEl.addEventListener("click", (e) => {
+      const text = (valueEl.textContent || "").trim();
+      if (!/%$/.test(text)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      openCustomSizeInput(valueEl, getRefs);
+    }, true);
+  }
+  function getSubtitlesMenuElement() {
+    return document.querySelector('[class*="subtitles-menu-container-"]') || document.querySelector('[class*="subtitles-menu-"]');
+  }
+  function enhanceSubtitlesMenu() {
+    if (!isPlayerRoute5()) return;
+    if (editingInput && editingInput.isConnected) return;
+    const menu = getSubtitlesMenuElement();
+    if (!menu) return;
+    const refs = findSubtitleSizeControl(menu);
+    if (!refs) return;
+    const valueText = (refs.valueEl.textContent || "").trim();
+    if (!/%$/.test(valueText)) return;
+    const displayedMatch = valueText.match(/^(\d+)\s*%$/);
+    if (!hasKnownScale && displayedMatch) {
+      currentPercent = Number(displayedMatch[1]);
+    } else if (currentSubScale !== null && valueText !== `${currentPercent}%`) {
+      refs.valueEl.textContent = `${currentPercent}%`;
+    }
+    setButtonDisabled(refs.decBtn, currentPercent <= SUBTITLE_SIZE_MIN_PERCENT);
+    setButtonDisabled(refs.incBtn, currentPercent >= SUBTITLE_SIZE_MAX_PERCENT);
+    const getLatestRefs = () => {
+      const currentMenu = getSubtitlesMenuElement();
+      return currentMenu ? findSubtitleSizeControl(currentMenu) : null;
+    };
+    bindStepButton(refs.decBtn, -1, getLatestRefs);
+    bindStepButton(refs.incBtn, 1, getLatestRefs);
+    bindValueClick(refs.valueEl, getLatestRefs);
+  }
+  function scheduleEnhanceSubtitlesMenu() {
+    if (enhanceScheduled) return;
+    enhanceScheduled = true;
+    requestAnimationFrame(() => {
+      enhanceScheduled = false;
+      enhanceSubtitlesMenu();
+    });
+  }
+  function syncObserver() {
+    if (isPlayerRoute5()) {
+      if (observer3 || !document.body) return;
+      const target = document.getElementById("app") || document.body;
+      observer3 = new MutationObserver((mutations) => {
+        if (!isPlayerRoute5()) {
+          syncObserver();
+          return;
+        }
+        let sawChildChange = false;
+        let sawNonStyleAttr = false;
+        let sawVideoStyle = false;
+        for (const m of mutations) {
+          if (m.type === "childList") {
+            sawChildChange = true;
+          } else if (m.attributeName === "style") {
+            const el = m.target instanceof HTMLElement ? m.target : null;
+            if (el && !isInsideExcludedUi(el) && el.closest('[class*="video-container"]')) {
+              sawVideoStyle = true;
+            }
+          } else {
+            sawNonStyleAttr = true;
+          }
+        }
+        if (sawChildChange || sawVideoStyle) {
+          applyHtmlSubtitlesSize();
+        }
+        if (sawChildChange || sawNonStyleAttr) {
+          scheduleEnhanceSubtitlesMenu();
+        }
+      });
+      observer3.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "disabled", "style"] });
+      applyHtmlSubtitlesSize();
+      scheduleEnhanceSubtitlesMenu();
+    } else if (observer3) {
+      observer3.disconnect();
+      observer3 = null;
+    }
+  }
+  function setupSubtitleSizeControl() {
+    if (initialized8) return;
+    initialized8 = true;
+    addRawMpvListener((action, payload) => {
+      if (action === "mpv-prop-change" && payload?.name === "sub-scale" && typeof payload?.data === "number" && Number.isFinite(payload.data)) {
+        if (currentSubScale === null || Math.abs(payload.data - currentSubScale) > 2e-3) {
+          currentPercent = Math.max(
+            SUBTITLE_SIZE_MIN_PERCENT,
+            Math.min(SUBTITLE_SIZE_MAX_PERCENT, mpvSubScaleToPercent(payload.data))
+          );
+          hasKnownScale = true;
+        }
+        scheduleEnhanceSubtitlesMenu();
+      }
+    });
+    window.addEventListener("hashchange", syncObserver);
+    window.addEventListener("popstate", syncObserver);
+    syncObserver();
+  }
+
+  // src/player/externalPlayer.ts
+  var currentExternalPlayer = "disabled";
+  var vlcCustomPath = "";
+  var mpvCustomPath = "";
+  var detectedPaths = { vlc: null, mpv: null };
+  var isLaunching = false;
+  var lastLaunchTime = 0;
+  var LAUNCH_COOLDOWN_MS = 3e3;
+  var activeContext = null;
+  var initialized9 = false;
+  var pendingPathRequests = /* @__PURE__ */ new Map();
+  var pendingLaunchRequests = /* @__PURE__ */ new Map();
+  function getExternalPlayer() {
+    return currentExternalPlayer;
+  }
+  function getExternalPlayerPath(player) {
+    return player === "vlc" ? vlcCustomPath : mpvCustomPath;
+  }
+  function syncExternalPlayerUI() {
+    const select = document.getElementById("external-player-dropdown");
+    if (select) {
+      select.value = currentExternalPlayer;
+    }
+    const vlcRow = document.getElementById("vlc-path-option");
+    if (vlcRow) {
+      vlcRow.style.display = currentExternalPlayer === "vlc" ? "" : "none";
+    }
+    const mpvRow = document.getElementById("mpv-path-option");
+    if (mpvRow) {
+      mpvRow.style.display = currentExternalPlayer === "mpv" ? "" : "none";
+    }
+    const vlcInput = document.getElementById("external-player-vlc-path");
+    if (vlcInput && document.activeElement !== vlcInput) {
+      vlcInput.value = vlcCustomPath;
+    }
+    const mpvInput = document.getElementById("external-player-mpv-path");
+    if (mpvInput && document.activeElement !== mpvInput) {
+      mpvInput.value = mpvCustomPath;
+    }
+  }
+  function updateExternalPlayerData(data) {
+    if (typeof data.externalPlayer === "string") {
+      const lower = data.externalPlayer.toLowerCase();
+      currentExternalPlayer = lower === "vlc" || lower === "mpv" ? lower : "disabled";
+    }
+    if (typeof data.externalPlayerVlcPath === "string") {
+      vlcCustomPath = data.externalPlayerVlcPath;
+    }
+    if (typeof data.externalPlayerMpvPath === "string") {
+      mpvCustomPath = data.externalPlayerMpvPath;
+    }
+    if (data.externalPlayerPaths) {
+      detectedPaths = data.externalPlayerPaths;
+    }
+    syncExternalPlayerUI();
+  }
+  function requestExternalPlayerPaths() {
+    return new Promise((resolve) => {
+      const id = "ep_" + Math.random().toString(36).slice(2, 9);
+      const timer = setTimeout(() => {
+        pendingPathRequests.delete(id);
+        resolve(detectedPaths);
+      }, 4e3);
+      pendingPathRequests.set(id, (paths) => {
+        clearTimeout(timer);
+        detectedPaths = paths;
+        resolve(paths);
+      });
+      postEnhancedMessage("getExternalPlayerPaths", { id });
+    });
+  }
+  async function setExternalPlayer(player) {
+    currentExternalPlayer = player;
+    syncExternalPlayerUI();
+    postEnhancedMessage("setExternalPlayer", { player });
+    if (player !== "disabled") {
+      const customPath = getExternalPlayerPath(player);
+      if (!customPath) {
+        const paths = await requestExternalPlayerPaths();
+        const found = player === "vlc" ? paths.vlc : paths.mpv;
+        if (!found) {
+          await modalManager.showAlert(
+            "warning",
+            "Player Not Found",
+            `${player.toUpperCase()} was not found on your system. You can install it or set a custom path to the executable below.`,
+            ["OK"]
+          );
+        }
+      }
+    }
+  }
+  function setExternalPlayerPath(player, path2) {
+    const trimmed = path2.trim();
+    if (player === "vlc") vlcCustomPath = trimmed;
+    else mpvCustomPath = trimmed;
+    postEnhancedMessage("setExternalPlayerPath", { player, path: trimmed });
+  }
+  function formatTime(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor(s % 3600 / 60);
+    const rem = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+    return `${m}:${String(rem).padStart(2, "0")}`;
+  }
+  function parseRuntimeSeconds(runtime) {
+    if (!runtime) return void 0;
+    const match = runtime.match(/(\d+)/);
+    return match ? parseInt(match[1], 10) * 60 : void 0;
+  }
+  async function waitForPlayerCoreState(maxWaitMs = 8e3) {
+    const started = Date.now();
+    while (Date.now() - started < maxWaitMs) {
+      if (!location.hash.startsWith("#/player")) return null;
+      try {
+        const getState = getActiveGetState();
+        const state = getState ? await Promise.resolve(getState("player")) : null;
+        const streamUrl = state?.selected?.stream?.url || state?.stream?.content?.url || state?.selected?.stream?.externalUrl;
+        if (streamUrl) {
+          return state;
+        }
+      } catch (_) {
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return null;
+  }
+  async function syncProgressToStremio(positionSec, durationSec, ctx) {
+    const dispatch = getActiveDispatch();
+    if (!dispatch || !ctx.selected) return;
+    const timeMs = Math.max(0, Math.round(positionSec * 1e3));
+    let durationMs = durationSec && durationSec > 0 ? Math.round(durationSec * 1e3) : 0;
+    if (durationMs <= 0 && ctx.savedDurationMs && ctx.savedDurationMs > 0) {
+      durationMs = ctx.savedDurationMs;
+    }
+    if (durationMs <= 0 && ctx.runtimeSeconds && ctx.runtimeSeconds > 0) {
+      durationMs = ctx.runtimeSeconds * 1e3;
+    }
+    if (durationMs <= 0) {
+      durationMs = Math.max(timeMs + 6e4, 36e5);
+    }
+    const isCompleted = durationMs > 0 && timeMs / durationMs >= 0.9;
+    try {
+      dispatch({
+        action: "Load",
+        args: {
+          model: "Player",
+          args: ctx.selected
+        }
+      });
+      await new Promise((r) => setTimeout(r, 350));
+      dispatch({
+        action: "Player",
+        args: {
+          action: "TimeChanged",
+          args: {
+            time: timeMs,
+            duration: durationMs,
+            device: "stremio-enhanced"
+          }
+        }
+      });
+      if (isCompleted) {
+        dispatch({
+          action: "Player",
+          args: { action: "Ended" }
+        });
+      }
+      await new Promise((r) => setTimeout(r, 150));
+      dispatch({ action: "Unload" }, "player");
+      modalManager.showToast(
+        "extPlayerSync",
+        "Watch Progress Synced",
+        `Saved position: ${formatTime(positionSec)}`,
+        "success"
+      );
+    } catch (err) {
+      console.error("[Enhanced ExternalPlayer] Failed to sync watch progress:", err);
+    }
+  }
+  function updateDiscordForExternalPlayer(ev) {
+    if (!activeContext?.metaDetails?.name) return;
+    const meta = activeContext.metaDetails;
+    const statePrefix = ev.state === "paused" ? "Paused" : "Watching";
+    let stateStr = statePrefix;
+    if (meta.type === "series" && activeContext.seriesInfo?.episode) {
+      const isKitsu = (meta.id || "").startsWith("kitsu:");
+      const epLabel = !isKitsu && activeContext.seriesInfo.season ? `S${activeContext.seriesInfo.season} E${activeContext.seriesInfo.episode}` : `E${activeContext.seriesInfo.episode}`;
+      stateStr = `${statePrefix} ${epLabel}`;
+    }
+    postEnhancedMessage("setDiscordActivity", {
+      details: meta.name,
+      state: stateStr,
+      image: meta.poster || null
+    });
+  }
+  function launchExternalPlayerIpc(player, streamUrl, customPath, subtitles, startTime) {
+    return new Promise((resolve) => {
+      const id = "epl_" + Math.random().toString(36).slice(2, 9);
+      const timer = setTimeout(() => {
+        pendingLaunchRequests.delete(id);
+        resolve({ success: false, error: "Timed out launching external player." });
+      }, 1e4);
+      pendingLaunchRequests.set(id, (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      });
+      postEnhancedMessage("launchExternalPlayer", {
+        id,
+        player,
+        streamUrl,
+        customPath: customPath || null,
+        subtitles,
+        startTime: startTime ?? null
+      });
+    });
+  }
+  async function launchExternal(player) {
+    isLaunching = true;
+    lastLaunchTime = Date.now();
+    try {
+      const state = await waitForPlayerCoreState();
+      if (!state) return;
+      const streamUrl = state?.stream?.content?.url || state?.selected?.stream?.url || state?.selected?.stream?.externalUrl;
+      if (!streamUrl) {
+        modalManager.showToast("extPlayerError", "External Player", "Could not get stream URL.", "fail");
+        return;
+      }
+      const savedOffsetMs = Number(state?.libraryItem?.state?.timeOffset || 0);
+      const savedDurationMs = Number(state?.libraryItem?.state?.duration || 0);
+      const startTimeSec = savedOffsetMs > 5e3 && (savedDurationMs <= 0 || savedOffsetMs / savedDurationMs < 0.9) ? savedOffsetMs / 1e3 : void 0;
+      const metaContent = state?.metaItem?.content?.content || state?.metaItem?.content || {};
+      const seriesInfo = state?.seriesInfo || {};
+      activeContext = {
+        selected: state?.selected ?? null,
+        metaDetails: {
+          id: metaContent.id,
+          type: metaContent.type,
+          name: metaContent.name,
+          poster: metaContent.poster,
+          runtime: metaContent.runtime
+        },
+        seriesInfo: {
+          season: seriesInfo.season,
+          episode: seriesInfo.episode
+        },
+        runtimeSeconds: parseRuntimeSeconds(metaContent.runtime),
+        savedDurationMs: savedDurationMs > 0 ? savedDurationMs : void 0
+      };
+      const streamSubs = Array.isArray(state?.stream?.content?.subtitles) ? state.stream.content.subtitles : Array.isArray(state?.selected?.stream?.subtitles) ? state.selected.stream.subtitles : [];
+      const extraSubs = Array.isArray(state?.subtitles) ? state.subtitles : [];
+      const allSubs = [...streamSubs, ...extraSubs].filter((s) => s && typeof s.url === "string" && s.url.startsWith("http")).map((s) => ({ url: s.url, lang: s.lang || "" }));
+      try {
+        window.ipc?.postMessage?.(
+          JSON.stringify({ type: 6, args: ["mpv-command", ["stop"]] })
+        );
+      } catch (_) {
+      }
+      window.history.back();
+      const customPath = getExternalPlayerPath(player) || void 0;
+      const result = await launchExternalPlayerIpc(player, streamUrl, customPath, allSubs, startTimeSec);
+      if (result.success) {
+        modalManager.showToast(
+          "extPlayerLaunch",
+          "External Player",
+          `Opening stream in ${player.toUpperCase()}...`,
+          "success"
+        );
+      } else {
+        activeContext = null;
+        modalManager.showToast(
+          "extPlayerError",
+          "External Player",
+          result.error || "Failed to launch external player.",
+          "fail"
+        );
+      }
+    } finally {
+      isLaunching = false;
+    }
+  }
+  function checkExternalPlayer() {
+    if (isLaunching) return;
+    if (Date.now() - lastLaunchTime < LAUNCH_COOLDOWN_MS) return;
+    if (currentExternalPlayer === "disabled") return;
+    if (!location.hash.startsWith("#/player")) return;
+    launchExternal(currentExternalPlayer);
+  }
+  function setupExternalPlayer() {
+    if (initialized9) return;
+    initialized9 = true;
+    window.__receiveExternalPlayerPaths = function(id, paths) {
+      const resolver = pendingPathRequests.get(id);
+      if (resolver) {
+        pendingPathRequests.delete(id);
+        resolver(paths);
+      }
+    };
+    window.__receiveExternalPlayerLaunch = function(id, res) {
+      const resolver = pendingLaunchRequests.get(id);
+      if (resolver) {
+        pendingLaunchRequests.delete(id);
+        resolver(res);
+      }
+    };
+    window.__receiveExternalPlayerEvent = async function(ev) {
+      if (!ev) return;
+      if (ev.type === "position") {
+        updateDiscordForExternalPlayer(ev);
+      } else if (ev.type === "closed") {
+        const ctx = activeContext;
+        activeContext = null;
+        postEnhancedMessage("clearDiscordActivity");
+        if (!ctx) return;
+        const pos = typeof ev.position === "number" && Number.isFinite(ev.position) ? ev.position : null;
+        const dur = typeof ev.duration === "number" && Number.isFinite(ev.duration) ? ev.duration : null;
+        if (pos !== null && pos > 5) {
+          await syncProgressToStremio(pos, dur, ctx);
+        }
+      }
+    };
+  }
+
+  // src/controller/controllerConfig.ts
+  var CONTROLLER_CONFIG_STORAGE_KEY = "enhanced_controller_config";
+  var CONFIG_VERSION = 1;
+  var DEFAULT_NAV_BINDINGS = {
+    navUp: ["dpup"],
+    navDown: ["dpdown"],
+    navLeft: ["dpleft"],
+    navRight: ["dpright"],
+    confirm: ["a"],
+    back: ["b"],
+    prevTab: ["lb"],
+    nextTab: ["rb"],
+    pageUp: ["lt"],
+    pageDown: ["rt"],
+    focusSearch: ["y"],
+    openSettings: ["start"],
+    toggleCursor: ["r3"]
+  };
+  var DEFAULT_PLAYER_BINDINGS = {
+    playPause: ["a"],
+    exitPlayer: ["b"],
+    focusPlayerControls: ["start"],
+    seekBack: ["dpleft"],
+    seekForward: ["dpright"],
+    seekBackLong: ["lt"],
+    seekForwardLong: ["rt"],
+    volumeUp: ["dpup"],
+    volumeDown: ["dpdown"],
+    prevChapter: ["lb"],
+    nextChapter: ["rb"],
+    cycleSubtitles: ["x"],
+    toggleFullscreen: ["y"],
+    toggleStats: ["select"],
+    cycleAspectRatio: ["l3"],
+    openShaderMenu: []
+  };
+  function isGamescopeEnvironment() {
+    return Boolean(window.__INITIAL_ENHANCED_DATA__?.isGamescope);
+  }
+  function createDefaultControllerConfig() {
+    return {
+      version: CONFIG_VERSION,
+      enabled: isGamescopeEnvironment(),
+      ignoreUnfocused: true,
+      leftDeadzone: 0.25,
+      rightDeadzone: 0.25,
+      repeatDelayMs: 350,
+      repeatIntervalMs: 95,
+      glyphStyle: "auto",
+      cursorMode: "toggle",
+      cursorSpeed: 12,
+      navBindings: cloneBindings(DEFAULT_NAV_BINDINGS),
+      playerBindings: cloneBindings(DEFAULT_PLAYER_BINDINGS)
+    };
+  }
+  function cloneBindings(map) {
+    const out = {};
+    for (const key of Object.keys(map)) {
+      out[key] = [...map[key]];
+    }
+    return out;
+  }
+  function clamp(val, min, max, fallback) {
+    if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
+    return Math.max(min, Math.min(max, val));
+  }
+  function mergeBindings(defaults, saved) {
+    const result = cloneBindings(defaults);
+    if (!saved || typeof saved !== "object") return result;
+    const record = saved;
+    for (const key of Object.keys(defaults)) {
+      const list = record[key];
+      if (Array.isArray(list)) {
+        result[key] = list.filter((item) => typeof item === "string");
+      }
+    }
+    return result;
+  }
+  function loadControllerConfig() {
+    const defaults = createDefaultControllerConfig();
+    try {
+      const raw = localStorage.getItem(CONTROLLER_CONFIG_STORAGE_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return defaults;
+      const glyphStyle = parsed.glyphStyle === "xbox" || parsed.glyphStyle === "playstation" || parsed.glyphStyle === "nintendo" || parsed.glyphStyle === "generic" || parsed.glyphStyle === "auto" ? parsed.glyphStyle : defaults.glyphStyle;
+      const cursorMode = parsed.cursorMode === "off" || parsed.cursorMode === "toggle" || parsed.cursorMode === "always" ? parsed.cursorMode : defaults.cursorMode;
+      return {
+        version: CONFIG_VERSION,
+        enabled: Boolean(parsed.enabled),
+        ignoreUnfocused: parsed.ignoreUnfocused !== false,
+        leftDeadzone: clamp(parsed.leftDeadzone, 0.05, 0.6, defaults.leftDeadzone),
+        rightDeadzone: clamp(parsed.rightDeadzone, 0.05, 0.6, defaults.rightDeadzone),
+        repeatDelayMs: clamp(parsed.repeatDelayMs, 150, 800, defaults.repeatDelayMs),
+        repeatIntervalMs: clamp(parsed.repeatIntervalMs, 40, 300, defaults.repeatIntervalMs),
+        glyphStyle,
+        cursorMode,
+        cursorSpeed: clamp(parsed.cursorSpeed, 4, 28, defaults.cursorSpeed),
+        navBindings: mergeBindings(DEFAULT_NAV_BINDINGS, parsed.navBindings),
+        playerBindings: mergeBindings(DEFAULT_PLAYER_BINDINGS, parsed.playerBindings)
+      };
+    } catch {
+      return defaults;
+    }
+  }
+  function saveControllerConfig(config) {
+    try {
+      localStorage.setItem(CONTROLLER_CONFIG_STORAGE_KEY, JSON.stringify(config));
+    } catch {
+    }
+  }
+  var BUTTON_LABELS = {
+    xbox: {
+      a: "A",
+      b: "B",
+      x: "X",
+      y: "Y",
+      lb: "LB",
+      rb: "RB",
+      lt: "LT",
+      rt: "RT",
+      select: "View",
+      start: "Menu",
+      l3: "LS",
+      r3: "RS",
+      dpup: "D-Up",
+      dpdown: "D-Down",
+      dpleft: "D-Left",
+      dpright: "D-Right"
+    },
+    playstation: {
+      a: "Cross (\u2715)",
+      b: "Circle (\u25CB)",
+      x: "Square (\u25A1)",
+      y: "Triangle (\u25B3)",
+      lb: "L1",
+      rb: "R1",
+      lt: "L2",
+      rt: "R2",
+      select: "Select / Share",
+      start: "Start / Options",
+      l3: "L3",
+      r3: "R3",
+      dpup: "D-Up",
+      dpdown: "D-Down",
+      dpleft: "D-Left",
+      dpright: "D-Right"
+    },
+    nintendo: {
+      a: "B",
+      b: "A",
+      x: "Y",
+      y: "X",
+      lb: "L",
+      rb: "R",
+      lt: "ZL",
+      rt: "ZR",
+      select: "Minus (-)",
+      start: "Plus (+)",
+      l3: "L3",
+      r3: "R3",
+      dpup: "D-Up",
+      dpdown: "D-Down",
+      dpleft: "D-Left",
+      dpright: "D-Right"
+    },
+    generic: {
+      a: "South (A)",
+      b: "East (B)",
+      x: "West (X)",
+      y: "North (Y)",
+      lb: "L1 / LB",
+      rb: "R1 / RB",
+      lt: "L2 / LT",
+      rt: "R2 / RT",
+      select: "Select",
+      start: "Start",
+      l3: "L3",
+      r3: "R3",
+      dpup: "D-Up",
+      dpdown: "D-Down",
+      dpleft: "D-Left",
+      dpright: "D-Right"
+    }
+  };
+  function formatButtonLabel(button, style) {
+    return BUTTON_LABELS[style]?.[button] || BUTTON_LABELS.xbox[button] || button;
+  }
+  var NAV_ACTION_LABELS = {
+    navUp: "Move Up",
+    navDown: "Move Down",
+    navLeft: "Move Left",
+    navRight: "Move Right",
+    confirm: "Select / Confirm",
+    back: "Back / Close Modal",
+    prevTab: "Previous Sidebar Tab",
+    nextTab: "Next Sidebar Tab",
+    pageUp: "Scroll Page Up",
+    pageDown: "Scroll Page Down",
+    focusSearch: "Focus Search Bar",
+    openSettings: "Open Settings",
+    toggleCursor: "Toggle Virtual Mouse Cursor"
+  };
+  var PLAYER_ACTION_LABELS = {
+    playPause: "Play / Pause",
+    exitPlayer: "Exit Player / Close Menu",
+    focusPlayerControls: "Focus Bottom Player Bar",
+    seekBack: "Seek Backward (-10s)",
+    seekForward: "Seek Forward (+10s)",
+    seekBackLong: "Seek Backward Long (-60s)",
+    seekForwardLong: "Seek Forward Long (+60s)",
+    volumeUp: "Volume Up",
+    volumeDown: "Volume Down",
+    prevChapter: "Previous Chapter",
+    nextChapter: "Next Chapter",
+    cycleSubtitles: "Open / Toggle Subtitles",
+    toggleFullscreen: "Toggle Fullscreen",
+    toggleStats: "Toggle Stats for Nerds",
+    cycleAspectRatio: "Cycle Aspect Ratio",
+    openShaderMenu: "Open Quick Shader Menu"
+  };
+
+  // src/controller/controllerTypes.ts
+  var CANONICAL_BUTTONS = [
+    "a",
+    "b",
+    "x",
+    "y",
+    "lb",
+    "rb",
+    "lt",
+    "rt",
+    "select",
+    "start",
+    "l3",
+    "r3",
+    "dpup",
+    "dpdown",
+    "dpleft",
+    "dpright"
+  ];
+
+  // src/controller/controllerShim.ts
+  var shimInstalled = false;
+  var suppressed = false;
+  function readInitialEnabledFromStorage() {
+    try {
+      const raw = localStorage.getItem(CONTROLLER_CONFIG_STORAGE_KEY);
+      if (!raw) return isGamescopeEnvironment();
+      const parsed = JSON.parse(raw);
+      return Boolean(parsed?.enabled);
+    } catch {
+      return isGamescopeEnvironment();
+    }
+  }
+  function setupControllerShim() {
+    if (shimInstalled) return;
+    shimInstalled = true;
+    suppressed = readInitialEnabledFromStorage();
+    const origGetGamepads = typeof Navigator !== "undefined" && Navigator.prototype && typeof Navigator.prototype.getGamepads === "function" ? Navigator.prototype.getGamepads : navigator && typeof navigator.getGamepads === "function" ? navigator.getGamepads.bind(navigator) : null;
+    if (typeof Navigator !== "undefined" && Navigator.prototype && origGetGamepads) {
+      try {
+        Object.defineProperty(Navigator.prototype, "getGamepads", {
+          configurable: true,
+          writable: true,
+          value: function getGamepads() {
+            if (suppressed) {
+              return [null, null, null, null];
+            }
+            return origGetGamepads.call(this);
+          }
+        });
+      } catch (_) {
+      }
+    }
+    const blockEvent = (e) => {
+      if (suppressed) {
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener("gamepadconnected", blockEvent, true);
+    window.addEventListener("gamepaddisconnected", blockEvent, true);
+    window.__STREMIO_ENHANCED_GAMEPAD_SHIM__ = {
+      setSuppressed(next) {
+        suppressed = Boolean(next);
+      },
+      isSuppressed() {
+        return suppressed;
+      }
+    };
+  }
+  function setNativeGamepadSuppressed(next) {
+    suppressed = Boolean(next);
+    if (window.__STREMIO_ENHANCED_GAMEPAD_SHIM__) {
+      window.__STREMIO_ENHANCED_GAMEPAD_SHIM__.setSuppressed(suppressed);
+    }
+  }
+
+  // src/controller/controllerEngine.ts
+  var BUTTON_PRESS_THRESHOLD = 0.5;
+  var STICK_DIR_THRESHOLD = 0.5;
+  var CURSOR_ELEMENT_ID = "stremio-enhanced-virtual-cursor";
+  var SEARCH_INPUT_SELECTOR = '[class*="search-input-"]';
+  var PLAYER_DRAWER_SELECTOR = [
+    '[class*="subtitles-menu-container-"]',
+    '[class*="audio-menu-container-"]',
+    '[class*="videos-menu-container-"]',
+    '[class*="speed-menu-container-"]',
+    '[class*="options-menu-container-"]',
+    '[class*="info-menu-container-"]',
+    '[class*="statistics-menu-container-"]',
+    '[class*="side-drawer-"]',
+    '[class*="modal-dialog-container-"]',
+    "#stremio-enhanced-shader-popover",
+    "#enhanced-controller-select-modal",
+    '[id^="alert-modal-"]'
+  ].join(", ");
+  var MODAL_SELECTOR = [
+    "#enhanced-controller-select-modal",
+    '[class*="modal-dialog-container-"]',
+    '[id^="alert-modal-"]',
+    '[id$="-settings-modal"]',
+    '[id^="enhanced-prompt-modal"]',
+    '[class*="modals-container-"] > *'
+  ].join(", ");
+  function createZeroButtons() {
+    return {
+      a: 0,
+      b: 0,
+      x: 0,
+      y: 0,
+      lb: 0,
+      rb: 0,
+      lt: 0,
+      rt: 0,
+      select: 0,
+      start: 0,
+      l3: 0,
+      r3: 0,
+      dpup: 0,
+      dpdown: 0,
+      dpleft: 0,
+      dpright: 0
+    };
+  }
+  function applyRadialDeadzone(x, y, deadzone) {
+    const mag = Math.hypot(x, y);
+    if (mag <= deadzone) return { x: 0, y: 0 };
+    const scaled = Math.min(1, (mag - deadzone) / Math.max(1e-3, 1 - deadzone));
+    return { x: x / mag * scaled, y: y / mag * scaled };
+  }
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    if (rect.right <= 4 || rect.left >= window.innerWidth - 4 || rect.bottom <= 4 || rect.top >= window.innerHeight - 4) {
+      return false;
+    }
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || parseFloat(style.opacity) <= 0.05 || style.pointerEvents === "none") {
+      return false;
+    }
+    let anc = el.parentElement;
+    while (anc && anc !== document.documentElement) {
+      const ancStyle = window.getComputedStyle(anc);
+      if (ancStyle.display === "none" || ancStyle.visibility === "hidden" || parseFloat(ancStyle.opacity) <= 0.05) {
+        return false;
+      }
+      anc = anc.parentElement;
+    }
+    return true;
+  }
+  function isPlayerRoute6() {
+    const hash = window.location.hash || "";
+    if (hash.startsWith("#/player") || hash.includes("/player/")) return true;
+    return document.querySelector('[class*="player-container"]') !== null;
+  }
+  function isPlayerDrawerOpen() {
+    const matches = document.querySelectorAll(PLAYER_DRAWER_SELECTOR);
+    for (let i = 0; i < matches.length; i++) {
+      const el = matches[i];
+      if (el.closest('[class*="control-bar-container-"], [class*="horizontal-nav-bar"]')) continue;
+      if (!isElementVisible(el)) continue;
+      if (el.id === "stremio-enhanced-shader-popover" || el.id === "enhanced-controller-select-modal" || el.querySelector('button, a[href], [tabindex], [role="button"], input, [class*="option-"], [class*="item-"]')) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function isAnyModalOpen() {
+    const matches = document.querySelectorAll(MODAL_SELECTOR);
+    for (let i = 0; i < matches.length; i++) {
+      if (isElementVisible(matches[i])) return true;
+    }
+    return false;
+  }
+  function dispatchNavCommand(detail) {
+    window.dispatchEvent(new CustomEvent("stremio-enhanced-nav", { detail }));
+  }
+  function dispatchSyntheticKey(key, opts = {}) {
+    const code = key === " " ? "Space" : key.length === 1 ? `Key${key.toUpperCase()}` : key;
+    const keyCodeMap = {
+      " ": 32,
+      ArrowLeft: 37,
+      ArrowUp: 38,
+      ArrowRight: 39,
+      ArrowDown: 40,
+      Escape: 27
+    };
+    const numericKeyCode = keyCodeMap[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+    const init = {
+      key,
+      code,
+      keyCode: numericKeyCode,
+      which: numericKeyCode,
+      shiftKey: Boolean(opts.shiftKey),
+      ctrlKey: Boolean(opts.ctrlKey),
+      altKey: Boolean(opts.altKey),
+      bubbles: true,
+      cancelable: true,
+      composed: true
+    };
+    const target = (document.activeElement instanceof Element ? document.activeElement : null) || document.body || document;
+    target.dispatchEvent(new KeyboardEvent("keydown", init));
+    target.dispatchEvent(new KeyboardEvent("keyup", init));
+  }
+  function dispatchDomMouseEvent(ev) {
+    const target = document.elementFromPoint(ev.x, ev.y);
+    if (!target) return;
+    const baseOpts = {
+      bubbles: true,
+      cancelable: true,
+      clientX: ev.x,
+      clientY: ev.y,
+      button: 0,
+      buttons: ev.type === "down" ? 1 : 0
+    };
+    if (ev.type === "enter" || ev.type === "move") {
+      target.dispatchEvent(new MouseEvent("mousemove", baseOpts));
+    } else if (ev.type === "down") {
+      target.dispatchEvent(new MouseEvent("mousedown", baseOpts));
+    } else if (ev.type === "up") {
+      target.dispatchEvent(new MouseEvent("mouseup", baseOpts));
+      const clickable = target.closest('a, button, [role="button"], [role="switch"], [tabindex], input, label') || target;
+      clickable.click();
+    } else if (ev.type === "wheel") {
+      const deltaY = Math.round(ev.deltaY || 0);
+      let cur = target;
+      while (cur && cur !== document.documentElement) {
+        const style = window.getComputedStyle(cur);
+        if ((style.overflowY === "auto" || style.overflowY === "scroll") && cur.scrollHeight > cur.clientHeight + 4) {
+          cur.scrollBy({ top: -deltaY, behavior: "auto" });
+          return;
+        }
+        cur = cur.parentElement;
+      }
+      window.scrollBy({ top: -deltaY, behavior: "auto" });
+    }
+  }
+  function createLinuxShellControllerAdapter() {
+    const pendingSetEnabled = /* @__PURE__ */ new Map();
+    const pendingGetConnected = /* @__PURE__ */ new Map();
+    const eventCallbacks = /* @__PURE__ */ new Set();
+    window.__receiveControllerSetEnabled = function(id, res) {
+      const resolve = pendingSetEnabled.get(id);
+      if (resolve) {
+        pendingSetEnabled.delete(id);
+        resolve(res || { ok: true });
+      }
+    };
+    window.__receiveConnectedControllers = function(id, list) {
+      const resolve = pendingGetConnected.get(id);
+      if (resolve) {
+        pendingGetConnected.delete(id);
+        resolve(Array.isArray(list) ? list : []);
+      }
+    };
+    window.__receiveControllerEvent = function(event) {
+      if (!event) return;
+      for (const cb of Array.from(eventCallbacks)) {
+        try {
+          cb(event);
+        } catch (_) {
+        }
+      }
+    };
+    return {
+      setEnabled: (enabled) => new Promise((resolve) => {
+        const id = "ce_" + Math.random().toString(36).slice(2, 9);
+        const timer = setTimeout(() => {
+          pendingSetEnabled.delete(id);
+          resolve({ ok: true });
+        }, 4e3);
+        pendingSetEnabled.set(id, (res) => {
+          clearTimeout(timer);
+          resolve(res);
+        });
+        postEnhancedMessage("setControllerEnabled", { id, enabled });
+      }),
+      getConnectedControllers: () => new Promise((resolve) => {
+        const id = "cg_" + Math.random().toString(36).slice(2, 9);
+        const timer = setTimeout(() => {
+          pendingGetConnected.delete(id);
+          resolve([]);
+        }, 3e3);
+        pendingGetConnected.set(id, (list) => {
+          clearTimeout(timer);
+          resolve(list);
+        });
+        postEnhancedMessage("getConnectedControllers", { id });
+      }),
+      onEvent: (cb) => {
+        eventCallbacks.add(cb);
+        return () => eventCallbacks.delete(cb);
+      },
+      sendMouseEvent: (ev) => dispatchDomMouseEvent(ev),
+      toggleFullscreen: () => postEnhancedMessage("toggleFullscreen")
+    };
+  }
+  var ControllerEngine = class {
+    constructor() {
+      this.adapter = null;
+      this.setNativeSuppressedFn = null;
+      this.unsubHost = null;
+      this.config = loadControllerConfig();
+      this.controllers = /* @__PURE__ */ new Map();
+      this.rafId = null;
+      this.lastFrameTs = 0;
+      this.listeners = /* @__PURE__ */ new Set();
+      this.captureResolve = null;
+      this.cursorActive = false;
+      this.cursorX = 0;
+      this.cursorY = 0;
+      this.cursorEl = null;
+      this.cursorMouseDown = false;
+      this.ignoreMouseHideUntil = 0;
+      this.playerControlsFocused = false;
+    }
+    init(adapter, setNativeSuppressed) {
+      if (this.adapter) return;
+      this.adapter = adapter;
+      this.setNativeSuppressedFn = setNativeSuppressed ?? null;
+      this.config = loadControllerConfig();
+      this.cursorX = Math.round(window.innerWidth / 2);
+      this.cursorY = Math.round(window.innerHeight / 2);
+      this.unsubHost = adapter.onEvent((ev) => this.handleHostEvent(ev));
+      window.addEventListener("mousemove", () => {
+        if (Date.now() < this.ignoreMouseHideUntil) return;
+        if (this.cursorActive && this.config.cursorMode !== "always") {
+          this.setCursorActive(false, false);
+        } else if (this.cursorEl && this.cursorEl.style.display !== "none") {
+          this.cursorEl.style.display = "none";
+        }
+      }, { passive: true });
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && this.captureResolve) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.cancelCapture();
+        }
+      }, true);
+      if (this.config.enabled) {
+        this.applyEnabledState(true).then((res) => {
+          if (!res.ok) {
+            this.config = { ...this.config, enabled: false };
+            saveControllerConfig(this.config);
+            this.setNativeSuppressedFn?.(false);
+            this.notifyListeners();
+          }
+        }).catch(() => {
+          this.setNativeSuppressedFn?.(false);
+        });
+      } else {
+        this.setNativeSuppressedFn?.(false);
+      }
+    }
+    getConfig() {
+      return this.config;
+    }
+    getConnectedControllers() {
+      return Array.from(this.controllers.values()).map((c) => c.info);
+    }
+    getEffectiveGlyphStyle() {
+      if (this.config.glyphStyle !== "auto") {
+        return this.config.glyphStyle;
+      }
+      const first = this.controllers.values().next().value;
+      return first ? first.info.glyphStyle : "xbox";
+    }
+    subscribe(listener) {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+    }
+    notifyListeners() {
+      for (const fn of this.listeners) {
+        try {
+          fn();
+        } catch {
+        }
+      }
+    }
+    async updateConfig(patch) {
+      const prevEnabled = this.config.enabled;
+      this.config = { ...this.config, ...patch };
+      saveControllerConfig(this.config);
+      if (this.config.cursorMode === "off" && this.cursorActive) {
+        this.setCursorActive(false, false);
+      } else if (this.config.cursorMode === "always" && this.config.enabled) {
+        this.setCursorActive(true, false);
+      }
+      let result = { ok: true };
+      if (prevEnabled !== this.config.enabled) {
+        result = await this.applyEnabledState(this.config.enabled);
+        if (!result.ok && this.config.enabled) {
+          this.config = { ...this.config, enabled: false };
+          saveControllerConfig(this.config);
+          this.setNativeSuppressedFn?.(false);
+        }
+      }
+      this.notifyListeners();
+      return result;
+    }
+    async resetBindingsToDefaults() {
+      const defaults = createDefaultControllerConfig();
+      await this.updateConfig({
+        navBindings: defaults.navBindings,
+        playerBindings: defaults.playerBindings
+      });
+    }
+    captureNextButton() {
+      this.cancelCapture();
+      return new Promise((resolve) => {
+        this.captureResolve = resolve;
+      });
+    }
+    cancelCapture() {
+      if (this.captureResolve) {
+        const fn = this.captureResolve;
+        this.captureResolve = null;
+        fn(null);
+      }
+    }
+    async applyEnabledState(nextEnabled) {
+      this.setNativeSuppressedFn?.(nextEnabled);
+      if (!this.adapter) return { ok: false, error: "Controller host adapter not initialized." };
+      const res = await this.adapter.setEnabled(nextEnabled);
+      if (!res.ok) {
+        return res;
+      }
+      if (nextEnabled) {
+        const existing = await this.adapter.getConnectedControllers().catch(() => []);
+        for (const info of existing) {
+          if (!this.controllers.has(info.id)) {
+            this.controllers.set(info.id, {
+              info,
+              buttons: createZeroButtons(),
+              prevButtons: createZeroButtons(),
+              axes: { lx: 0, ly: 0, rx: 0, ry: 0 },
+              focused: document.hasFocus(),
+              repeatStates: /* @__PURE__ */ new Map()
+            });
+          }
+        }
+        if (this.config.cursorMode === "always") {
+          this.setCursorActive(true, false);
+        }
+        this.startLoop();
+      } else {
+        this.stopLoop();
+        this.cancelCapture();
+        this.setCursorActive(false, false);
+        this.controllers.clear();
+      }
+      this.notifyListeners();
+      return { ok: true };
+    }
+    handleHostEvent(event) {
+      if (event.type === "connected") {
+        const info = event.controller;
+        const isNew = !this.controllers.has(info.id);
+        this.controllers.set(info.id, {
+          info,
+          buttons: createZeroButtons(),
+          prevButtons: createZeroButtons(),
+          axes: { lx: 0, ly: 0, rx: 0, ry: 0 },
+          focused: true,
+          repeatStates: /* @__PURE__ */ new Map()
+        });
+        if (isNew && this.config.enabled) {
+          modalManager.showToast("controllerConnectedToast", "Controller Connected", info.name, "info");
+        }
+        this.notifyListeners();
+      } else if (event.type === "disconnected") {
+        const existing = this.controllers.get(event.id);
+        this.controllers.delete(event.id);
+        if (existing && this.config.enabled) {
+          modalManager.showToast("controllerDisconnectedToast", "Controller Disconnected", existing.info.name, "info");
+        }
+        this.notifyListeners();
+      } else if (event.type === "state") {
+        const entry = this.controllers.get(event.id);
+        if (!entry) return;
+        entry.buttons = event.buttons;
+        entry.axes = event.axes;
+        entry.focused = event.focused;
+      } else if (event.type === "error") {
+        modalManager.showToast("controllerErrorToast", "Controller Error", event.message, "fail");
+      }
+    }
+    startLoop() {
+      if (this.rafId !== null) return;
+      this.lastFrameTs = performance.now();
+      const tick = (now) => {
+        if (!this.config.enabled) {
+          this.rafId = null;
+          return;
+        }
+        const dt = Math.min(50, Math.max(1, now - this.lastFrameTs));
+        this.lastFrameTs = now;
+        this.processFrame(now, dt);
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+    stopLoop() {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    }
+    processFrame(now, dtMs) {
+      for (const entry of this.controllers.values()) {
+        const isFocused = entry.focused || document.hasFocus();
+        if (this.config.ignoreUnfocused && !isFocused) {
+          entry.prevButtons = { ...entry.buttons };
+          entry.repeatStates.clear();
+          continue;
+        }
+        if (this.captureResolve) {
+          for (const btn of CANONICAL_BUTTONS) {
+            const downNow = entry.buttons[btn] >= BUTTON_PRESS_THRESHOLD;
+            const downPrev = entry.prevButtons[btn] >= BUTTON_PRESS_THRESHOLD;
+            if (downNow && !downPrev) {
+              const resolve = this.captureResolve;
+              this.captureResolve = null;
+              entry.prevButtons = { ...entry.buttons };
+              resolve(btn);
+              return;
+            }
+          }
+          entry.prevButtons = { ...entry.buttons };
+          continue;
+        }
+        const leftStick = applyRadialDeadzone(entry.axes.lx, entry.axes.ly, this.config.leftDeadzone);
+        const rightStick = applyRadialDeadzone(entry.axes.rx, entry.axes.ry, this.config.rightDeadzone);
+        const justPressed = /* @__PURE__ */ new Set();
+        const held = /* @__PURE__ */ new Set();
+        const justReleased = /* @__PURE__ */ new Set();
+        for (const btn of CANONICAL_BUTTONS) {
+          const isDown = entry.buttons[btn] >= BUTTON_PRESS_THRESHOLD;
+          const wasDown = entry.prevButtons[btn] >= BUTTON_PRESS_THRESHOLD;
+          if (isDown) held.add(btn);
+          if (isDown && !wasDown) justPressed.add(btn);
+          if (!isDown && wasDown) justReleased.add(btn);
+        }
+        entry.prevButtons = { ...entry.buttons };
+        if (this.config.cursorMode === "toggle" && this.matchesAny(justPressed, this.config.navBindings.toggleCursor)) {
+          this.setCursorActive(!this.cursorActive, true);
+          continue;
+        }
+        const cursorStick = this.cursorActive ? Math.hypot(leftStick.x, leftStick.y) > Math.hypot(rightStick.x, rightStick.y) ? leftStick : rightStick : this.config.cursorMode === "always" ? rightStick : { x: 0, y: 0 };
+        if (Math.hypot(cursorStick.x, cursorStick.y) > 0.01) {
+          if (!this.cursorActive && this.config.cursorMode === "always") {
+            this.setCursorActive(true, false);
+          }
+          if (this.cursorActive) {
+            this.moveVirtualCursor(cursorStick.x, cursorStick.y, dtMs);
+          }
+        }
+        if (this.cursorActive) {
+          const clickPressed = this.matchesAny(justPressed, this.config.navBindings.confirm) || justPressed.has("rt");
+          const clickReleased = this.matchesAny(justReleased, this.config.navBindings.confirm) || justReleased.has("rt");
+          if (clickPressed && !this.cursorMouseDown) {
+            const hitEl = document.elementFromPoint(this.cursorX, this.cursorY);
+            const selectEl = hitEl?.closest?.("select");
+            if (selectEl) {
+              dispatchNavCommand({ cmd: "openSelectAt", x: this.cursorX, y: this.cursorY });
+            } else {
+              this.cursorMouseDown = true;
+              this.sendCursorMouse("down");
+            }
+          }
+          if (clickReleased && this.cursorMouseDown) {
+            this.cursorMouseDown = false;
+            this.sendCursorMouse("up");
+          }
+          if (Math.abs(rightStick.y) > 0.35 && cursorStick === leftStick) {
+            this.sendCursorMouse("wheel", -rightStick.y * 45);
+          }
+          if (this.config.cursorMode === "toggle" && this.matchesAny(justPressed, this.config.navBindings.back)) {
+            this.setCursorActive(false, true);
+            continue;
+          }
+          if (this.config.cursorMode === "toggle") {
+            continue;
+          }
+        }
+        const onPlayer = isPlayerRoute6();
+        if (!onPlayer && this.playerControlsFocused) {
+          this.playerControlsFocused = false;
+        }
+        if (onPlayer) {
+          const drawerOpen = isPlayerDrawerOpen();
+          if (drawerOpen) {
+            this.handlePlayerDrawerInput(entry, now, justPressed, held, leftStick);
+          } else if (this.playerControlsFocused) {
+            this.handlePlayerControlsBarInput(entry, now, justPressed, held, leftStick);
+          } else {
+            this.handlePlayerInput(entry, now, justPressed, held, leftStick);
+          }
+        } else {
+          this.handleNavInput(entry, now, justPressed, held, leftStick);
+        }
+      }
+    }
+    matchesAny(set, bindings) {
+      if (!bindings) return false;
+      for (let i = 0; i < bindings.length; i++) {
+        if (set.has(bindings[i])) return true;
+      }
+      return false;
+    }
+    shouldFireRepeat(entry, key, isActive, now) {
+      let state = entry.repeatStates.get(key);
+      if (!state) {
+        state = { active: false, nextFireAt: 0 };
+        entry.repeatStates.set(key, state);
+      }
+      if (!isActive) {
+        state.active = false;
+        return false;
+      }
+      if (!state.active) {
+        state.active = true;
+        state.nextFireAt = now + this.config.repeatDelayMs;
+        return true;
+      }
+      if (now >= state.nextFireAt) {
+        state.nextFireAt = now + this.config.repeatIntervalMs;
+        return true;
+      }
+      return false;
+    }
+    handleNavInput(entry, now, justPressed, held, leftStick) {
+      const b = this.config.navBindings;
+      const upHeld = this.matchesAny(held, b.navUp) || leftStick.y < -STICK_DIR_THRESHOLD;
+      const downHeld = this.matchesAny(held, b.navDown) || leftStick.y > STICK_DIR_THRESHOLD;
+      const leftHeld = this.matchesAny(held, b.navLeft) || leftStick.x < -STICK_DIR_THRESHOLD;
+      const rightHeld = this.matchesAny(held, b.navRight) || leftStick.x > STICK_DIR_THRESHOLD;
+      if (this.shouldFireRepeat(entry, "nav:up", upHeld, now)) dispatchNavCommand({ cmd: "navigate", dir: "up" });
+      if (this.shouldFireRepeat(entry, "nav:down", downHeld, now)) dispatchNavCommand({ cmd: "navigate", dir: "down" });
+      if (this.shouldFireRepeat(entry, "nav:left", leftHeld, now)) dispatchNavCommand({ cmd: "navigate", dir: "left" });
+      if (this.shouldFireRepeat(entry, "nav:right", rightHeld, now)) dispatchNavCommand({ cmd: "navigate", dir: "right" });
+      if (this.matchesAny(justPressed, b.confirm)) {
+        dispatchNavCommand({ cmd: "activate" });
+      }
+      if (this.matchesAny(justPressed, b.back)) {
+        if (isAnyModalOpen()) {
+          dispatchNavCommand({ cmd: "closeModal" });
+        } else {
+          window.history.back();
+        }
+      }
+      if (this.matchesAny(justPressed, b.prevTab)) {
+        dispatchNavCommand({ cmd: "cycleTab", delta: -1 });
+      }
+      if (this.matchesAny(justPressed, b.nextTab)) {
+        dispatchNavCommand({ cmd: "cycleTab", delta: 1 });
+      }
+      const pageUpHeld = this.matchesAny(held, b.pageUp);
+      const pageDownHeld = this.matchesAny(held, b.pageDown);
+      if (this.shouldFireRepeat(entry, "nav:pageUp", pageUpHeld && !pageDownHeld, now)) {
+        this.scrollActiveContainer(-Math.round(window.innerHeight * 0.6));
+      }
+      if (this.shouldFireRepeat(entry, "nav:pageDown", pageDownHeld && !pageUpHeld, now)) {
+        this.scrollActiveContainer(Math.round(window.innerHeight * 0.6));
+      }
+      if (this.matchesAny(justPressed, b.focusSearch)) {
+        const searchInput = document.querySelector(SEARCH_INPUT_SELECTOR);
+        if (searchInput) {
+          searchInput.focus();
+          searchInput.click();
+        } else {
+          window.location.hash = "#/search";
+        }
+      }
+      if (this.matchesAny(justPressed, b.openSettings)) {
+        if (!window.location.hash.startsWith("#/settings")) {
+          window.location.hash = "#/settings";
+        } else {
+          window.history.back();
+        }
+      }
+    }
+    sendPlayerKey(_keyCode, fallbackKey, opts = {}) {
+      dispatchSyntheticKey(fallbackKey, opts);
+    }
+    closePlayerDrawers() {
+      const shaderOverlay = document.getElementById("stremio-enhanced-shader-popover");
+      if (shaderOverlay && isElementVisible(shaderOverlay)) {
+        this.sendPlayerKey("Escape", "Escape");
+        return true;
+      }
+      const selectModal = document.getElementById("enhanced-controller-select-modal");
+      if (selectModal) {
+        selectModal.remove();
+        return true;
+      }
+      this.sendPlayerKey("Escape", "Escape");
+      const drawers = document.querySelectorAll(PLAYER_DRAWER_SELECTOR);
+      for (let i = drawers.length - 1; i >= 0; i--) {
+        const d = drawers[i];
+        if (!isElementVisible(d)) continue;
+        const closeBtn = d.querySelector('[class*="close-button"], [aria-label*="Close" i]');
+        if (closeBtn && isElementVisible(closeBtn)) {
+          closeBtn.click();
+          break;
+        }
+      }
+      return true;
+    }
+    handlePlayerDrawerInput(entry, now, justPressed, held, leftStick) {
+      const nb = this.config.navBindings;
+      const pb = this.config.playerBindings;
+      const upHeld = this.matchesAny(held, nb.navUp) || leftStick.y < -STICK_DIR_THRESHOLD;
+      const downHeld = this.matchesAny(held, nb.navDown) || leftStick.y > STICK_DIR_THRESHOLD;
+      const leftHeld = this.matchesAny(held, nb.navLeft) || leftStick.x < -STICK_DIR_THRESHOLD;
+      const rightHeld = this.matchesAny(held, nb.navRight) || leftStick.x > STICK_DIR_THRESHOLD;
+      if (this.shouldFireRepeat(entry, "nav:up", upHeld, now)) dispatchNavCommand({ cmd: "navigate", dir: "up" });
+      if (this.shouldFireRepeat(entry, "nav:down", downHeld, now)) dispatchNavCommand({ cmd: "navigate", dir: "down" });
+      if (this.shouldFireRepeat(entry, "nav:left", leftHeld, now)) dispatchNavCommand({ cmd: "navigate", dir: "left" });
+      if (this.shouldFireRepeat(entry, "nav:right", rightHeld, now)) dispatchNavCommand({ cmd: "navigate", dir: "right" });
+      if (this.matchesAny(justPressed, nb.confirm)) {
+        dispatchNavCommand({ cmd: "activate" });
+      }
+      if (this.matchesAny(justPressed, nb.back) || this.matchesAny(justPressed, pb.exitPlayer)) {
+        this.closePlayerDrawers();
+      }
+    }
+    handlePlayerControlsBarInput(entry, now, justPressed, held, leftStick) {
+      const nb = this.config.navBindings;
+      const pb = this.config.playerBindings;
+      if (this.matchesAny(justPressed, pb.focusPlayerControls) || this.matchesAny(justPressed, nb.back) || this.matchesAny(justPressed, pb.exitPlayer)) {
+        this.playerControlsFocused = false;
+        dispatchNavCommand({ cmd: "blurFocus" });
+        return;
+      }
+      const leftHeld = this.matchesAny(held, nb.navLeft) || leftStick.x < -STICK_DIR_THRESHOLD;
+      const rightHeld = this.matchesAny(held, nb.navRight) || leftStick.x > STICK_DIR_THRESHOLD;
+      const upHeld = this.matchesAny(held, nb.navUp) || leftStick.y < -STICK_DIR_THRESHOLD;
+      const downHeld = this.matchesAny(held, nb.navDown) || leftStick.y > STICK_DIR_THRESHOLD;
+      if (this.shouldFireRepeat(entry, "pbar:left", leftHeld, now)) {
+        dispatchNavCommand({ cmd: "navigatePlayerControls", dir: "left" });
+      }
+      if (this.shouldFireRepeat(entry, "pbar:right", rightHeld, now)) {
+        dispatchNavCommand({ cmd: "navigatePlayerControls", dir: "right" });
+      }
+      if (this.shouldFireRepeat(entry, "pbar:up", upHeld, now)) {
+        dispatchNavCommand({ cmd: "navigatePlayerControls", dir: "up" });
+      }
+      if (this.shouldFireRepeat(entry, "pbar:down", downHeld, now)) {
+        dispatchNavCommand({ cmd: "navigatePlayerControls", dir: "down" });
+      }
+      if (this.matchesAny(justPressed, nb.confirm)) {
+        dispatchNavCommand({ cmd: "activate" });
+        setTimeout(() => {
+          if (isPlayerDrawerOpen()) {
+            dispatchNavCommand({ cmd: "focusFirst" });
+          }
+        }, 80);
+      }
+    }
+    handlePlayerInput(entry, now, justPressed, held, leftStick) {
+      const b = this.config.playerBindings;
+      if (this.matchesAny(justPressed, b.focusPlayerControls)) {
+        this.playerControlsFocused = true;
+        this.adapter?.sendMouseEvent({
+          type: "move",
+          x: Math.round(window.innerWidth / 2),
+          y: Math.max(0, window.innerHeight - 60),
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight
+        });
+        setTimeout(() => dispatchNavCommand({ cmd: "focusPlayerControls" }), 30);
+        return;
+      }
+      if (this.matchesAny(justPressed, b.playPause)) {
+        if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+          document.activeElement.blur();
+        }
+        this.sendPlayerKey("Space", " ");
+      }
+      if (this.matchesAny(justPressed, b.exitPlayer)) {
+        if (isPlayerDrawerOpen()) {
+          this.closePlayerDrawers();
+        } else {
+          window.history.back();
+        }
+        return;
+      }
+      const seekBackHeld = this.matchesAny(held, b.seekBack) || leftStick.x < -STICK_DIR_THRESHOLD;
+      const seekFwdHeld = this.matchesAny(held, b.seekForward) || leftStick.x > STICK_DIR_THRESHOLD;
+      const volUpHeld = this.matchesAny(held, b.volumeUp) || leftStick.y < -STICK_DIR_THRESHOLD;
+      const volDownHeld = this.matchesAny(held, b.volumeDown) || leftStick.y > STICK_DIR_THRESHOLD;
+      if (this.shouldFireRepeat(entry, "player:seekBack", seekBackHeld, now)) {
+        this.sendPlayerKey("Left", "ArrowLeft");
+      }
+      if (this.shouldFireRepeat(entry, "player:seekFwd", seekFwdHeld, now)) {
+        this.sendPlayerKey("Right", "ArrowRight");
+      }
+      if (this.shouldFireRepeat(entry, "player:seekBackLong", this.matchesAny(held, b.seekBackLong), now)) {
+        this.sendPlayerKey("Left", "ArrowLeft", { shiftKey: true });
+      }
+      if (this.shouldFireRepeat(entry, "player:seekFwdLong", this.matchesAny(held, b.seekForwardLong), now)) {
+        this.sendPlayerKey("Right", "ArrowRight", { shiftKey: true });
+      }
+      if (this.shouldFireRepeat(entry, "player:volUp", volUpHeld, now)) {
+        this.sendPlayerKey("Up", "ArrowUp");
+      }
+      if (this.shouldFireRepeat(entry, "player:volDown", volDownHeld, now)) {
+        this.sendPlayerKey("Down", "ArrowDown");
+      }
+      if (this.matchesAny(justPressed, b.prevChapter)) {
+        this.sendPlayerKey("Left", "ArrowLeft", { altKey: true });
+      }
+      if (this.matchesAny(justPressed, b.nextChapter)) {
+        this.sendPlayerKey("Right", "ArrowRight", { altKey: true });
+      }
+      if (this.matchesAny(justPressed, b.cycleSubtitles)) {
+        const subBtn = document.querySelector(
+          '[title*="Subtitle" i], [aria-label*="Subtitle" i], [class*="subtitles-button"]'
+        );
+        if (subBtn) subBtn.click();
+        else this.sendPlayerKey("S", "s");
+      }
+      if (this.matchesAny(justPressed, b.toggleFullscreen)) {
+        if (this.adapter?.toggleFullscreen) {
+          this.adapter.toggleFullscreen();
+        } else {
+          this.sendPlayerKey("F", "f");
+        }
+      }
+      if (this.matchesAny(justPressed, b.toggleStats)) {
+        toggleStatsOverlay();
+      }
+      if (this.matchesAny(justPressed, b.cycleAspectRatio)) {
+        cycleAspectRatio();
+      }
+      if (this.matchesAny(justPressed, b.openShaderMenu)) {
+        toggleShaderPopover();
+      }
+    }
+    scrollActiveContainer(deltaY) {
+      const active = document.activeElement;
+      let cur = active;
+      while (cur && cur !== document.documentElement) {
+        const style = window.getComputedStyle(cur);
+        if ((style.overflowY === "auto" || style.overflowY === "scroll") && cur.scrollHeight > cur.clientHeight + 4) {
+          cur.scrollBy({ top: deltaY, behavior: "smooth" });
+          return;
+        }
+        cur = cur.parentElement;
+      }
+      window.scrollBy({ top: deltaY, behavior: "smooth" });
+    }
+    sendCursorMouse(type, deltaY) {
+      this.ignoreMouseHideUntil = Date.now() + 180;
+      this.adapter?.sendMouseEvent({
+        type,
+        x: this.cursorX,
+        y: this.cursorY,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        deltaY
+      });
+    }
+    ensureCursorElement() {
+      if (this.cursorEl && this.cursorEl.isConnected) return this.cursorEl;
+      const el = document.createElement("div");
+      el.id = CURSOR_ELEMENT_ID;
+      Object.assign(el.style, {
+        position: "fixed",
+        left: "0px",
+        top: "0px",
+        width: "22px",
+        height: "22px",
+        borderRadius: "50%",
+        border: "2px solid #ffffff",
+        background: "rgba(123, 91, 245, 0.35)",
+        boxShadow: "0 0 0 2px rgba(0,0,0,0.65), 0 4px 12px rgba(0,0,0,0.45)",
+        pointerEvents: "none",
+        zIndex: "2147483647",
+        transform: "translate(-50%, -50%)",
+        display: "none"
+      });
+      const dot = document.createElement("div");
+      Object.assign(dot.style, {
+        position: "absolute",
+        left: "50%",
+        top: "50%",
+        width: "4px",
+        height: "4px",
+        borderRadius: "50%",
+        background: "#ffffff",
+        transform: "translate(-50%, -50%)"
+      });
+      el.appendChild(dot);
+      document.body.appendChild(el);
+      this.cursorEl = el;
+      return el;
+    }
+    setCursorActive(active, showToast) {
+      this.cursorActive = active;
+      if (!active && this.cursorMouseDown) {
+        this.cursorMouseDown = false;
+        this.sendCursorMouse("up");
+      }
+      if (active) {
+        const el = this.ensureCursorElement();
+        el.style.left = `${this.cursorX}px`;
+        el.style.top = `${this.cursorY}px`;
+        el.style.display = "block";
+        this.sendCursorMouse("enter");
+      } else if (this.cursorEl) {
+        this.cursorEl.style.display = "none";
+      }
+      if (showToast) {
+        modalManager.showToast(
+          "controllerCursorToast",
+          "Virtual Mouse Cursor",
+          active ? "Enabled (Stick to move, Confirm to click, Back to exit)" : "Disabled",
+          "info"
+        );
+      }
+    }
+    moveVirtualCursor(dx, dy, dtMs) {
+      const speed = this.config.cursorSpeed * (dtMs / 16.67);
+      const curveX = Math.sign(dx) * Math.pow(Math.abs(dx), 1.35);
+      const curveY = Math.sign(dy) * Math.pow(Math.abs(dy), 1.35);
+      this.cursorX = Math.max(0, Math.min(window.innerWidth - 1, this.cursorX + curveX * speed));
+      this.cursorY = Math.max(0, Math.min(window.innerHeight - 1, this.cursorY + curveY * speed));
+      const el = this.ensureCursorElement();
+      el.style.left = `${this.cursorX}px`;
+      el.style.top = `${this.cursorY}px`;
+      el.style.display = "block";
+      this.sendCursorMouse("move");
+    }
+    destroy() {
+      this.stopLoop();
+      this.cancelCapture();
+      this.unsubHost?.();
+      this.unsubHost = null;
+      this.cursorEl?.remove();
+      this.cursorEl = null;
+    }
+  };
+  var controllerEngine = new ControllerEngine();
+  function setupControllerEngine() {
+    const adapter = createLinuxShellControllerAdapter();
+    controllerEngine.init(adapter, setNativeGamepadSuppressed);
+  }
+
+  // src/controller/controllerSettings.ts
+  function createSub(title) {
+    const sub = document.createElement("div");
+    sub.className = "enhanced-subsection-title";
+    sub.textContent = title;
+    return sub;
+  }
+  function createToggleOption(id, label, description, initialValue, onToggle) {
+    const option = document.createElement("div");
+    option.className = "enhanced-option";
+    option.innerHTML = `
+        <div class="enhanced-option-heading">
+            <div class="enhanced-option-label">${escapeHtml(label)}</div>
+            <div class="enhanced-option-description">${escapeHtml(description)}</div>
+        </div>
+        <div class="enhanced-option-content">
+            <div id="${escapeHtml(id)}" tabindex="0" role="switch" title="${escapeHtml(label)}"
+                class="toggle-container-lZfHP button-container-zVLH6${initialValue ? " checked" : ""}"
+                aria-checked="${initialValue ? "true" : "false"}"
+                style="outline: none; cursor: pointer;">
+                <div class="toggle-toOWM"></div>
+            </div>
+        </div>
+    `;
+    const toggleEl = option.querySelector(`#${id}`);
+    let current = initialValue;
+    const setChecked = (val) => {
+      current = val;
+      toggleEl.classList.toggle("checked", val);
+      toggleEl.setAttribute("aria-checked", val ? "true" : "false");
+    };
+    const handleToggle = () => {
+      const next = !current;
+      setChecked(next);
+      onToggle(next, toggleEl);
+    };
+    toggleEl.addEventListener("click", handleToggle);
+    toggleEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handleToggle();
+      }
+    });
+    return { container: option, toggleEl, setChecked };
+  }
+  function createSliderOption(id, label, description, min, max, step, initialValue, formatValue, onChange) {
+    const option = document.createElement("div");
+    option.className = "enhanced-option";
+    option.innerHTML = `
+        <div class="enhanced-option-heading">
+            <div class="enhanced-option-label">${escapeHtml(label)}</div>
+            <div class="enhanced-option-description">${escapeHtml(description)}</div>
+        </div>
+        <div class="enhanced-option-content" style="display: flex; align-items: center; gap: 12px;">
+            <input id="${escapeHtml(id)}" type="range" min="${min}" max="${max}" step="${step}" value="${initialValue}"
+                style="width: 140px; accent-color: var(--accent-color, #7b5bf5); cursor: pointer;" />
+            <span id="${escapeHtml(id)}-value" style="min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.9;">
+                ${escapeHtml(formatValue(initialValue))}
+            </span>
+        </div>
+    `;
+    const input = option.querySelector(`#${id}`);
+    const valueEl = option.querySelector(`#${id}-value`);
+    input.addEventListener("input", () => {
+      const val = parseFloat(input.value);
+      valueEl.textContent = formatValue(val);
+      onChange(val);
+    });
+    return option;
+  }
+  function buildControllerCategoryContent(category) {
+    const cfg = controllerEngine.getConfig();
+    category.appendChild(createSub("General"));
+    const masterToggle = createToggleOption(
+      "enhancedControllerEnabledToggle",
+      "Enable Enhanced Controller Support",
+      "Replaces Stremio's built-in gamepad handler with a native Linux evdev controller engine supporting Xbox, PlayStation, Switch, Steam Input / Gamescope, and USB adapters with custom bindings, deadzones, and virtual mouse cursor.",
+      cfg.enabled,
+      async (next) => {
+        const res = await controllerEngine.updateConfig({ enabled: next });
+        if (!res.ok) {
+          masterToggle.setChecked(false);
+          modalManager.showToast(
+            "controllerEnableError",
+            "Controller Backend Error",
+            res.error || "Could not initialize controller backend.",
+            "fail"
+          );
+        }
+        syncConnectedStatus();
+        syncBindingsList();
+      }
+    );
+    category.appendChild(masterToggle.container);
+    const statusOption = document.createElement("div");
+    statusOption.className = "enhanced-option";
+    statusOption.innerHTML = `
+        <div class="enhanced-option-heading">
+            <div class="enhanced-option-label">Connected Controllers</div>
+            <div id="enhanced-controller-status-list" class="enhanced-option-description"></div>
+        </div>
+    `;
+    const statusListEl = statusOption.querySelector("#enhanced-controller-status-list");
+    const syncConnectedStatus = () => {
+      const currentCfg = controllerEngine.getConfig();
+      if (!currentCfg.enabled) {
+        statusListEl.textContent = "Enable Enhanced Controller Support above to detect connected controllers.";
+        return;
+      }
+      const list = controllerEngine.getConnectedControllers();
+      if (list.length === 0) {
+        statusListEl.textContent = "No controllers detected. Plug in or wake your controller (supports Xbox, PlayStation, Switch, Steam Input, and USB adapters).";
+        return;
+      }
+      statusListEl.innerHTML = list.map((c) => `<b>${escapeHtml(c.name)}</b> <span style="opacity:0.7;">(${escapeHtml(c.glyphStyle)}, ${c.isStandardMapped ? "evdev gamepad" : "generic joystick"})</span>`).join("<br/>");
+    };
+    category.appendChild(statusOption);
+    const focusToggle = createToggleOption(
+      "enhancedControllerIgnoreUnfocusedToggle",
+      "Ignore Input When Window Unfocused",
+      "Prevents controller inputs from controlling Stremio while another app or game has focus. (Automatically adjusted for Gamescope.)",
+      cfg.ignoreUnfocused,
+      (next) => {
+        controllerEngine.updateConfig({ ignoreUnfocused: next }).catch(() => {
+        });
+      }
+    );
+    category.appendChild(focusToggle.container);
+    const glyphOption = document.createElement("div");
+    glyphOption.className = "enhanced-option";
+    glyphOption.innerHTML = `
+        <div class="enhanced-option-heading">
+            <div class="enhanced-option-label">Button Labels / Glyph Style</div>
+            <div class="enhanced-option-description">Choose how controller buttons are labeled in badges and the remapper.</div>
+        </div>
+        <div class="enhanced-option-content">
+            <select id="enhancedControllerGlyphSelect" class="enhanced-select">
+                <option value="auto">Auto-detect</option>
+                <option value="xbox">Xbox (A / B / X / Y)</option>
+                <option value="playstation">PlayStation (\u2715 / \u25CB / \u25A1 / \u25B3)</option>
+                <option value="nintendo">Nintendo (B / A / Y / X)</option>
+                <option value="generic">Generic</option>
+            </select>
+        </div>
+    `;
+    const glyphSelect = glyphOption.querySelector("#enhancedControllerGlyphSelect");
+    glyphSelect.value = cfg.glyphStyle;
+    glyphSelect.addEventListener("change", () => {
+      controllerEngine.updateConfig({ glyphStyle: glyphSelect.value }).then(() => {
+        syncBindingsList();
+      }).catch(() => {
+      });
+    });
+    category.appendChild(glyphOption);
+    category.appendChild(createSub("Stick & Virtual Cursor Tuning"));
+    category.appendChild(createSliderOption(
+      "enhancedControllerLeftDeadzone",
+      "Left Stick Deadzone",
+      "Ignore small stick drift on the left analog stick.",
+      0.05,
+      0.6,
+      0.05,
+      cfg.leftDeadzone,
+      (v) => `${Math.round(v * 100)}%`,
+      (v) => {
+        controllerEngine.updateConfig({ leftDeadzone: v }).catch(() => {
+        });
+      }
+    ));
+    category.appendChild(createSliderOption(
+      "enhancedControllerRightDeadzone",
+      "Right Stick Deadzone",
+      "Ignore small stick drift on the right analog stick (used for virtual cursor / scrolling).",
+      0.05,
+      0.6,
+      0.05,
+      cfg.rightDeadzone,
+      (v) => `${Math.round(v * 100)}%`,
+      (v) => {
+        controllerEngine.updateConfig({ rightDeadzone: v }).catch(() => {
+        });
+      }
+    ));
+    category.appendChild(createSliderOption(
+      "enhancedControllerRepeatDelay",
+      "Navigation Repeat Delay",
+      "Time before holding a direction starts repeating.",
+      150,
+      700,
+      25,
+      cfg.repeatDelayMs,
+      (v) => `${Math.round(v)}ms`,
+      (v) => {
+        controllerEngine.updateConfig({ repeatDelayMs: v }).catch(() => {
+        });
+      }
+    ));
+    category.appendChild(createSliderOption(
+      "enhancedControllerRepeatInterval",
+      "Navigation Repeat Interval",
+      "Speed of repeated movement while holding a direction.",
+      40,
+      250,
+      5,
+      cfg.repeatIntervalMs,
+      (v) => `${Math.round(v)}ms`,
+      (v) => {
+        controllerEngine.updateConfig({ repeatIntervalMs: v }).catch(() => {
+        });
+      }
+    ));
+    const cursorModeOption = document.createElement("div");
+    cursorModeOption.className = "enhanced-option";
+    cursorModeOption.innerHTML = `
+        <div class="enhanced-option-heading">
+            <div class="enhanced-option-label">Virtual Mouse Cursor</div>
+            <div class="enhanced-option-description">Move an on-screen mouse cursor with your analog stick to click anything that isn't keyboard-focusable.</div>
+        </div>
+        <div class="enhanced-option-content">
+            <select id="enhancedControllerCursorMode" class="enhanced-select">
+                <option value="toggle">Toggle with R3 (Recommended)</option>
+                <option value="always">Right Stick Always On</option>
+                <option value="off">Disabled</option>
+            </select>
+        </div>
+    `;
+    const cursorModeSelect = cursorModeOption.querySelector("#enhancedControllerCursorMode");
+    cursorModeSelect.value = cfg.cursorMode;
+    cursorModeSelect.addEventListener("change", () => {
+      controllerEngine.updateConfig({ cursorMode: cursorModeSelect.value }).catch(() => {
+      });
+    });
+    category.appendChild(cursorModeOption);
+    category.appendChild(createSliderOption(
+      "enhancedControllerCursorSpeed",
+      "Virtual Cursor Speed",
+      "Pointer movement speed when using the Virtual Mouse Cursor.",
+      4,
+      28,
+      1,
+      cfg.cursorSpeed,
+      (v) => `${Math.round(v)}`,
+      (v) => {
+        controllerEngine.updateConfig({ cursorSpeed: v }).catch(() => {
+        });
+      }
+    ));
+    category.appendChild(createSub("Button Remapping"));
+    let activeTab = "nav";
+    const tabBar = document.createElement("div");
+    tabBar.className = "enhanced-option";
+    tabBar.style.display = "flex";
+    tabBar.style.justifyContent = "space-between";
+    tabBar.style.alignItems = "center";
+    tabBar.innerHTML = `
+        <div style="display: flex; gap: 8px;">
+            <div id="controllerTabNav" tabindex="0" role="button" class="enhanced-button button-container-zVLH6 button">Navigation</div>
+            <div id="controllerTabPlayer" tabindex="0" role="button" class="enhanced-button button-container-zVLH6 button">Video Player</div>
+        </div>
+        <div id="controllerResetBindingsBtn" tabindex="0" role="button" class="enhanced-button button-container-zVLH6 button">Reset to Defaults</div>
+    `;
+    category.appendChild(tabBar);
+    const bindingsContainer = document.createElement("div");
+    bindingsContainer.id = "enhanced-controller-bindings-list";
+    category.appendChild(bindingsContainer);
+    const navTabBtn = tabBar.querySelector("#controllerTabNav");
+    const playerTabBtn = tabBar.querySelector("#controllerTabPlayer");
+    const resetBtn = tabBar.querySelector("#controllerResetBindingsBtn");
+    const syncTabStyles = () => {
+      navTabBtn.style.opacity = activeTab === "nav" ? "1" : "0.6";
+      playerTabBtn.style.opacity = activeTab === "player" ? "1" : "0.6";
+    };
+    const syncBindingsList = () => {
+      syncTabStyles();
+      const currentCfg = controllerEngine.getConfig();
+      const style = controllerEngine.getEffectiveGlyphStyle();
+      bindingsContainer.innerHTML = "";
+      const entries = activeTab === "nav" ? Object.keys(NAV_ACTION_LABELS).map((a) => ({
+        action: a,
+        label: NAV_ACTION_LABELS[a],
+        buttons: currentCfg.navBindings[a] || []
+      })) : Object.keys(PLAYER_ACTION_LABELS).map((a) => ({
+        action: a,
+        label: PLAYER_ACTION_LABELS[a],
+        buttons: currentCfg.playerBindings[a] || []
+      }));
+      for (const item of entries) {
+        const row = document.createElement("div");
+        row.className = "enhanced-option";
+        const btnText = item.buttons.length > 0 ? item.buttons.map((b) => formatButtonLabel(b, style)).join(" / ") : "Unbound";
+        row.innerHTML = `
+                <div class="enhanced-option-heading">
+                    <div class="enhanced-option-label">${escapeHtml(item.label)}</div>
+                </div>
+                <div class="enhanced-option-content">
+                    <div tabindex="0" role="button" class="enhanced-button button-container-zVLH6 button enhanced-remap-btn"
+                        style="min-width: 130px; justify-content: center;">
+                        ${escapeHtml(btnText)}
+                    </div>
+                </div>
+            `;
+        const remapBtn = row.querySelector(".enhanced-remap-btn");
+        const startRemap = async () => {
+          if (!controllerEngine.getConfig().enabled) {
+            modalManager.showToast(
+              "controllerRemapDisabled",
+              "Controller Support Disabled",
+              "Enable Enhanced Controller Support first to remap buttons.",
+              "info"
+            );
+            return;
+          }
+          remapBtn.textContent = "Press button... (Esc)";
+          const captured = await controllerEngine.captureNextButton();
+          if (!captured) {
+            syncBindingsList();
+            return;
+          }
+          const latest = controllerEngine.getConfig();
+          if (activeTab === "nav") {
+            await controllerEngine.updateConfig({
+              navBindings: { ...latest.navBindings, [item.action]: [captured] }
+            });
+          } else {
+            await controllerEngine.updateConfig({
+              playerBindings: { ...latest.playerBindings, [item.action]: [captured] }
+            });
+          }
+          syncBindingsList();
+        };
+        remapBtn.addEventListener("click", startRemap);
+        remapBtn.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            startRemap();
+          }
+        });
+        bindingsContainer.appendChild(row);
+      }
+    };
+    navTabBtn.addEventListener("click", () => {
+      activeTab = "nav";
+      syncBindingsList();
+    });
+    playerTabBtn.addEventListener("click", () => {
+      activeTab = "player";
+      syncBindingsList();
+    });
+    resetBtn.addEventListener("click", async () => {
+      await controllerEngine.resetBindingsToDefaults();
+      syncBindingsList();
+      modalManager.showToast("controllerResetToast", "Controller Bindings", "Reset to defaults.", "info");
+    });
+    const unsubscribe = controllerEngine.subscribe(() => {
+      if (!category.isConnected) {
+        unsubscribe();
+        return;
+      }
+      syncConnectedStatus();
+    });
+    syncConnectedStatus();
+    syncBindingsList();
+  }
 
   // src/settings/enhancedSettings.ts
   var discordRpcEnabled = true;
@@ -6321,9 +9258,10 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     SETTINGS_PANE: '[class*="settings-content-"] > [class*="pane-"]',
     SETTINGS_PAGE_CONTAINER: '[class*="settings-content-"] > [class*="pane-"] > [class*="page-container-"]',
     SETTINGS_PAGE: '[class*="settings-content-"] > [class*="pane-"] > [class*="page-container-"] > [class*="page-"]',
+    SETTINGS_HUB: '[class*="settings-content-"] > [class*="pane-"] > [class*="page-container-"] > [class*="hub-"]',
     SETTINGS_GROUP: '[class*="page-container-"] > [class*="page-"] > section[class*="group-"]'
   };
-  var ENHANCED_ROUTE = "#/settings/enhanced";
+  var ENHANCED_ROUTE2 = "#/settings/enhanced";
   var DEFAULT_SELECTED_CLASS = "selected-S7SeK";
   var LIST_COLUMNS_STORAGE_KEY = "enhanced_list_columns";
   var LIST_WIDTH_STORAGE_KEY = "enhanced_list_width";
@@ -6419,6 +9357,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   }
   var currentShellPreferences = {
     rememberWindowState: true,
+    closeToTray: true,
     noWindowDecorations: false,
     nativeTitlebar: false,
     systemTheme: true,
@@ -6435,6 +9374,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   function syncShellPreferencesUI() {
     const boolKeys = [
       "rememberWindowState",
+      "closeToTray",
       "nativeTitlebar",
       "systemTheme",
       "kdeTheme",
@@ -6469,8 +9409,58 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       mpvInput.value = currentShellPreferences.mpvConfigLocation || "";
     }
   }
+  var ENHANCED_NAV_ITEMS = [
+    { id: "themes", label: "Themes", icon: THEME_ICON, summary: "Customize the look and feel" },
+    { id: "plugins", label: "Plugins", icon: PLUGIN_ICON, summary: "Manage installed plugins" },
+    { id: "marketplace", label: "Marketplace", icon: MARKETPLACE_ICON, summary: "Browse community themes and plugins" },
+    { id: "player", label: "Player", icon: PLAYER_ICON, summary: "Thumbnails, chapters, shaders, and playback" },
+    { id: "controller", label: "Controller", icon: CONTROLLER_ICON, summary: "Gamepad navigation and bindings" },
+    { id: "general", label: "General", icon: GENERAL_ICON, summary: "Discord RPC, external player, and backup" },
+    { id: "server", label: "Streaming Server", icon: SERVER_ICON, summary: "Manage local streaming server and FFmpeg" },
+    { id: "preferences", label: "Preferences", icon: PREFERENCES_ICON, summary: "Window, tray, theme, and MPV config" },
+    { id: "updates", label: "Client Updates", icon: UPDATE_ICON, summary: "Check for updates and view release notes" }
+  ];
+  var navObserver = null;
+  var observedSettingsContent = null;
+  var navAttrObserver = null;
+  var observedNavMenu = null;
+  var cachedSelectedClass = null;
+  var isApplyingRouteState = false;
   var classOf = (el) => el?.getAttribute("class") ?? "";
+  function syncSelectedClass(el, activeClass) {
+    const toRemove = [];
+    for (const cls of Array.from(el.classList)) {
+      if ((cls === "selected" || cls.startsWith("selected-")) && cls !== activeClass) {
+        toRemove.push(cls);
+      }
+    }
+    if (toRemove.length > 0) {
+      el.classList.remove(...toRemove);
+    }
+    if (activeClass && !el.classList.contains(activeClass)) {
+      el.classList.add(activeClass);
+    }
+  }
+  function hasAnySelectedMarker(el) {
+    if (el.getAttribute("aria-current") === "page" || el.getAttribute("aria-selected") === "true") {
+      return true;
+    }
+    for (const cls of Array.from(el.classList)) {
+      if (cls === "selected" || cls.startsWith("selected-")) {
+        return true;
+      }
+    }
+    return false;
+  }
   function selectedClass() {
+    for (const item of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} a:not([data-enhanced-item])`))) {
+      const found = Array.from(item.classList).find((c) => c.startsWith("selected-"));
+      if (found) {
+        cachedSelectedClass = found;
+        return found;
+      }
+    }
+    if (cachedSelectedClass) return cachedSelectedClass;
     for (const item of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} a`))) {
       const found = Array.from(item.classList).find((c) => c.startsWith("selected-"));
       if (found) return found;
@@ -6490,22 +9480,48 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     const match = location.hash.match(/^#\/settings\/enhanced(?:\/([a-z]+))?/);
     const current = match ? match[1] || "themes" : "";
     const selected = selectedClass();
-    content.classList.toggle("enhanced-open", !!match);
-    const pane = document.querySelector(SELECTORS.SETTINGS_PANE);
-    if (pane) pane.classList.add("enhanced-settings-pane");
-    const page = document.getElementById("enhanced");
-    if (page) page.setAttribute("data-show", current);
-    syncListLayoutUI(current);
-    for (const link of Array.from(document.querySelectorAll("[data-enhanced-item]"))) {
-      link.classList.toggle(selected, link.getAttribute("data-enhanced-item") === current);
-    }
-    if (match) {
-      for (const link of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} a:not([data-enhanced-item])`))) {
-        link.classList.remove(selected);
+    isApplyingRouteState = true;
+    try {
+      if (content.classList.contains("enhanced-open") !== !!match) {
+        content.classList.toggle("enhanced-open", !!match);
       }
-      if (current === "marketplace") {
-        renderMarketplaceInline();
+      const pane = document.querySelector(SELECTORS.SETTINGS_PANE);
+      if (pane && !pane.classList.contains("enhanced-settings-pane")) {
+        pane.classList.add("enhanced-settings-pane");
       }
+      const page = document.getElementById("enhanced");
+      if (page && page.getAttribute("data-show") !== current) {
+        page.setAttribute("data-show", current);
+      }
+      syncListLayoutUI(current);
+      for (const link of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} [data-enhanced-item]`))) {
+        const isActive = !!match && link.getAttribute("data-enhanced-item") === current;
+        syncSelectedClass(link, isActive ? selected : null);
+        if (isActive) {
+          if (link.getAttribute("aria-current") !== "page") {
+            link.setAttribute("aria-current", "page");
+          }
+        } else if (link.hasAttribute("aria-current")) {
+          link.removeAttribute("aria-current");
+        }
+      }
+      if (match) {
+        for (const link of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} a:not([data-enhanced-item])`))) {
+          syncSelectedClass(link, null);
+          if (link.getAttribute("aria-current") === "page") {
+            link.removeAttribute("aria-current");
+          }
+          if (link.getAttribute("aria-selected") === "true") {
+            link.removeAttribute("aria-selected");
+          }
+        }
+        if (current === "marketplace") {
+          renderMarketplaceInline();
+        }
+      }
+    } finally {
+      navAttrObserver?.takeRecords();
+      isApplyingRouteState = false;
     }
     return !!match;
   }
@@ -6517,6 +9533,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       });
     }
   }
+  window.__STREMIO_ENHANCED_UPDATE_SETTINGS_ROUTE__ = updateRoute;
   function createCategory(id, categoryKey, title, sampleGroup) {
     const category = document.createElement("div");
     category.id = id;
@@ -6549,76 +9566,214 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     option.appendChild(content);
     return option;
   }
-  function buildNavGroup() {
-    return waitForElement(SELECTORS.NAV_GROUP, 1e4).then(() => {
-      if (!location.href.includes("#/settings")) return;
-      if (document.querySelector("[data-enhanced-nav]")) return;
-      const nav = document.querySelector(SELECTORS.NAV_MENU);
-      const groups = Array.from(document.querySelectorAll(SELECTORS.NAV_GROUP));
-      const sampleGroup = groups[0];
-      const sampleItem = sampleGroup?.querySelector("a");
-      if (!nav || !sampleGroup || !sampleItem) return;
-      const group = document.createElement("div");
-      group.className = classOf(sampleGroup);
-      group.setAttribute("data-enhanced-nav", "");
-      const label = document.createElement("div");
-      label.className = classOf(sampleGroup.firstElementChild);
-      label.textContent = "Stremio Enhanced";
-      group.appendChild(label);
-      const itemClass = Array.from(sampleItem.classList).filter((c) => !c.startsWith("selected-")).join(" ");
-      const iconClass = classOf(sampleItem.querySelector("svg"));
-      const labelClass = classOf(sampleItem.querySelector("div"));
-      const items = [
-        { id: "themes", label: "Themes", icon: THEME_ICON },
-        { id: "plugins", label: "Plugins", icon: PLUGIN_ICON },
-        { id: "marketplace", label: "Marketplace", icon: MARKETPLACE_ICON },
-        { id: "player", label: "Player", icon: PLAYER_ICON },
-        { id: "general", label: "General", icon: GENERAL_ICON },
-        { id: "server", label: "Streaming Server", icon: SERVER_ICON },
-        { id: "preferences", label: "Preferences", icon: PREFERENCES_ICON },
-        { id: "updates", label: "Client Updates", icon: UPDATE_ICON }
-      ];
-      for (const item of items) {
-        const link = document.createElement("a");
-        link.className = itemClass;
-        link.href = `${ENHANCED_ROUTE}/${item.id}`;
-        link.setAttribute("data-enhanced-item", item.id);
-        link.innerHTML = item.icon;
-        const svg = link.querySelector("svg");
-        if (svg) {
-          if (iconClass) svg.setAttribute("class", iconClass);
-          svg.style.removeProperty("width");
-          svg.style.removeProperty("height");
-        }
-        const text = document.createElement("div");
-        text.className = labelClass;
-        text.textContent = item.label;
-        link.appendChild(text);
-        group.appendChild(link);
+  function injectDesktopNav() {
+    const nav = document.querySelector(SELECTORS.NAV_MENU);
+    if (!nav || nav.querySelector("[data-enhanced-nav]")) return false;
+    const groups = Array.from(nav.querySelectorAll(':scope > div[class*="group-"]'));
+    const sampleGroup = groups[0];
+    const sampleItem = sampleGroup?.querySelector("a");
+    if (!sampleGroup || !sampleItem) return false;
+    const group = document.createElement("div");
+    group.className = classOf(sampleGroup);
+    group.setAttribute("data-enhanced-nav", "");
+    const label = document.createElement("div");
+    label.className = classOf(sampleGroup.firstElementChild);
+    label.textContent = "Stremio Enhanced";
+    group.appendChild(label);
+    const itemClass = Array.from(sampleItem.classList).filter((c) => !c.startsWith("selected-")).join(" ");
+    const iconClass = classOf(sampleItem.querySelector("svg"));
+    const labelClass = classOf(sampleItem.querySelector("div"));
+    for (const item of ENHANCED_NAV_ITEMS) {
+      const link = document.createElement("a");
+      link.setAttribute("tabindex", "0");
+      link.className = itemClass;
+      link.href = `${ENHANCED_ROUTE2}/${item.id}`;
+      link.setAttribute("data-enhanced-item", item.id);
+      link.innerHTML = item.icon;
+      const svg = link.querySelector("svg");
+      if (svg) {
+        if (iconClass) svg.setAttribute("class", iconClass);
+        svg.style.removeProperty("width");
+        svg.style.removeProperty("height");
       }
-      nav.insertBefore(group, groups[groups.length - 1]);
+      const text = document.createElement("div");
+      text.className = labelClass;
+      text.textContent = item.label;
+      link.appendChild(text);
+      group.appendChild(link);
+    }
+    nav.insertBefore(group, groups[groups.length - 1]);
+    return true;
+  }
+  function injectHubNav() {
+    const hub = document.querySelector(SELECTORS.SETTINGS_HUB);
+    if (!hub || hub.querySelector("[data-enhanced-hub-nav]")) return false;
+    const labels = Array.from(hub.querySelectorAll(':scope > div[class*="label-"]'));
+    const cards = Array.from(hub.querySelectorAll(':scope > div[class*="card-"]'));
+    const sampleLabel = labels[0];
+    const sampleCard = cards[0];
+    const sampleRow = sampleCard?.querySelector("a");
+    if (!sampleLabel || !sampleCard || !sampleRow) return false;
+    const label = document.createElement("div");
+    label.className = classOf(sampleLabel);
+    label.setAttribute("data-enhanced-hub-nav", "label");
+    label.textContent = "Stremio Enhanced";
+    const card = document.createElement("div");
+    card.className = classOf(sampleCard);
+    card.setAttribute("data-enhanced-hub-nav", "card");
+    const rowClass = Array.from(sampleRow.classList).filter((c) => !c.startsWith("selected-")).join(" ");
+    const rowSvgs = Array.from(sampleRow.querySelectorAll("svg"));
+    const iconClass = classOf(sampleRow.querySelector('svg[class*="icon-"]') ?? rowSvgs[0]);
+    const textContainer = sampleRow.querySelector('div[class*="text-"]');
+    const textClass = classOf(textContainer);
+    const titleClass = classOf(textContainer?.querySelector('div[class*="title-"]') ?? textContainer?.firstElementChild);
+    const summaryClass = classOf(textContainer?.querySelector('div[class*="summary-"]'));
+    const sampleChevron = sampleRow.querySelector('svg[class*="chevron-"]') ?? (rowSvgs.length > 1 ? rowSvgs[rowSvgs.length - 1] : null);
+    for (const item of ENHANCED_NAV_ITEMS) {
+      const link = document.createElement("a");
+      link.setAttribute("tabindex", "0");
+      link.setAttribute("title", item.label);
+      link.className = rowClass;
+      link.href = `${ENHANCED_ROUTE2}/${item.id}`;
+      link.setAttribute("data-enhanced-item", item.id);
+      link.innerHTML = item.icon;
+      const svg = link.querySelector("svg");
+      if (svg) {
+        if (iconClass) svg.setAttribute("class", iconClass);
+        svg.style.removeProperty("width");
+        svg.style.removeProperty("height");
+      }
+      const text = document.createElement("div");
+      text.className = textClass;
+      const titleEl = document.createElement("div");
+      titleEl.className = titleClass;
+      titleEl.textContent = item.label;
+      text.appendChild(titleEl);
+      if (item.summary && summaryClass) {
+        const summaryEl = document.createElement("div");
+        summaryEl.className = summaryClass;
+        summaryEl.textContent = item.summary;
+        text.appendChild(summaryEl);
+      }
+      link.appendChild(text);
+      if (sampleChevron) {
+        link.appendChild(sampleChevron.cloneNode(true));
+      }
+      card.appendChild(link);
+    }
+    const insertBeforeEl = labels.length > 0 ? labels[labels.length - 1] : null;
+    if (insertBeforeEl && insertBeforeEl.parentElement === hub) {
+      hub.insertBefore(label, insertBeforeEl);
+      hub.insertBefore(card, insertBeforeEl);
+    } else {
+      hub.appendChild(label);
+      hub.appendChild(card);
+    }
+    return true;
+  }
+  function observeNavMenuSelection(nav) {
+    if (!nav) {
+      navAttrObserver?.disconnect();
+      navAttrObserver = null;
+      observedNavMenu = null;
+      return;
+    }
+    if (observedNavMenu === nav && navAttrObserver) return;
+    navAttrObserver?.disconnect();
+    observedNavMenu = nav;
+    navAttrObserver = new MutationObserver(() => {
+      if (isApplyingRouteState) return;
+      if (!observedNavMenu?.isConnected) {
+        navAttrObserver?.disconnect();
+        navAttrObserver = null;
+        observedNavMenu = null;
+        return;
+      }
+      if (!/^#\/settings\/enhanced(?:\/|$)/.test(location.hash)) return;
+      const nativeLinks = observedNavMenu.querySelectorAll("a:not([data-enhanced-item])");
+      let needsSync = false;
+      for (let i = 0; i < nativeLinks.length; i++) {
+        if (hasAnySelectedMarker(nativeLinks[i])) {
+          needsSync = true;
+          break;
+        }
+      }
+      if (needsSync) {
+        applyRouteState();
+      }
+    });
+    navAttrObserver.observe(nav, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["class", "aria-current", "aria-selected"]
+    });
+  }
+  function syncNav() {
+    const content = document.querySelector(SELECTORS.SETTINGS_CONTENT);
+    if (content) {
+      observeSettingsNav(content);
+    }
+    const navMenu = document.querySelector(SELECTORS.NAV_MENU);
+    observeNavMenuSelection(navMenu);
+    const injectedDesktop = injectDesktopNav();
+    const injectedHub = injectHubNav();
+    if (injectedDesktop || injectedHub) {
       updateRoute();
+    }
+  }
+  function observeSettingsNav(content) {
+    if (observedSettingsContent === content && navObserver) return;
+    navObserver?.disconnect();
+    observedSettingsContent = content;
+    navObserver = new MutationObserver(() => {
+      if (!observedSettingsContent?.isConnected) {
+        navObserver?.disconnect();
+        navObserver = null;
+        observedSettingsContent = null;
+        return;
+      }
+      syncNav();
+      settingsSearch.sync(observedSettingsContent);
+    });
+    settingsSearch.attach(content);
+    navObserver.observe(content, { childList: true, subtree: true });
+  }
+  function buildNavGroup() {
+    settingsSearch.setNavSummaries(ENHANCED_NAV_ITEMS.map(({ id, label, summary }) => ({ id, label, summary })));
+    return waitForElement(SELECTORS.SETTINGS_CONTENT, 1e4).then((content) => {
+      if (!location.href.includes("#/settings")) return;
+      observeSettingsNav(content);
+      syncNav();
+      settingsSearch.sync(content);
     }).catch((err) => {
       console.warn("[Enhanced] Failed to add settings nav group:", err);
     });
   }
   function buildSettingsPage() {
-    return waitForElement(SELECTORS.SETTINGS_PAGE, 1e4).then(() => {
+    return waitForElement(SELECTORS.SETTINGS_PAGE_CONTAINER, 1e4).then(() => {
       if (!location.href.includes("#/settings")) return;
       if (document.getElementById("enhanced")) return;
       injectSettingsStyles();
       const pane = document.querySelector(SELECTORS.SETTINGS_PANE);
       const stremioContainer = document.querySelector(SELECTORS.SETTINGS_PAGE_CONTAINER);
       const stremioPage = document.querySelector(SELECTORS.SETTINGS_PAGE);
-      if (!pane || !stremioPage) return;
+      if (!pane || !stremioContainer) return;
       pane.classList.add("enhanced-settings-pane");
-      const stremioHead = stremioPage.firstElementChild;
+      const stremioHead = stremioPage?.querySelector('[class*="head-"]') ?? stremioPage?.firstElementChild;
       const sampleGroup = document.querySelector(SELECTORS.SETTINGS_GROUP);
       const container = document.createElement("div");
       container.className = `${classOf(stremioContainer)} enhanced-page-container`.trim();
       const page = document.createElement("div");
       page.className = classOf(stremioPage);
       page.id = "enhanced";
+      const backLink = document.createElement("a");
+      backLink.setAttribute("tabindex", "0");
+      backLink.setAttribute("title", "Settings");
+      backLink.setAttribute("data-back", "true");
+      backLink.className = "enhanced-back-link button-container-zVLH6";
+      backLink.href = "#/settings";
+      backLink.innerHTML = `<svg class="enhanced-back-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg><div>Settings</div>`;
+      page.appendChild(backLink);
       const head = document.createElement("div");
       head.className = classOf(stremioHead);
       const heading = document.createElement("h1");
@@ -6846,6 +10001,113 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       chapterOption.appendChild(chapterHeading);
       chapterOption.appendChild(chapterContent);
       playerCategory.appendChild(chapterOption);
+      const interpOption = document.createElement("div");
+      interpOption.className = "enhanced-option";
+      const interpHeading = document.createElement("div");
+      interpHeading.className = "enhanced-option-heading";
+      const interpLabel = document.createElement("div");
+      interpLabel.className = "enhanced-option-label";
+      interpLabel.textContent = "Frame Interpolation (Smooth Motion)";
+      const interpDesc = document.createElement("div");
+      interpDesc.className = "enhanced-option-description";
+      interpDesc.textContent = "Blend intermediate frames using MPV temporal interpolation (video-sync=display-resample, tscale=oversample) synced to your monitor refresh rate.";
+      interpHeading.appendChild(interpLabel);
+      interpHeading.appendChild(interpDesc);
+      const interpContent = document.createElement("div");
+      interpContent.className = "enhanced-option-content";
+      const interpToggle = document.createElement("div");
+      interpToggle.id = "frameinterpolationToggle";
+      interpToggle.setAttribute("tabindex", "0");
+      interpToggle.setAttribute("role", "switch");
+      interpToggle.setAttribute("title", "Frame Interpolation (Smooth Motion)");
+      interpToggle.className = `toggle-container-lZfHP button-container-zVLH6${isFrameInterpolationEnabled() ? " checked" : ""}`;
+      interpToggle.setAttribute("aria-checked", isFrameInterpolationEnabled() ? "true" : "false");
+      interpToggle.style.cssText = "outline: none; cursor: pointer;";
+      const interpKnob = document.createElement("div");
+      interpKnob.className = "toggle-toOWM";
+      interpToggle.appendChild(interpKnob);
+      const onToggleInterp = () => {
+        setFrameInterpolation(!isFrameInterpolationEnabled());
+      };
+      interpToggle.addEventListener("click", onToggleInterp);
+      interpToggle.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggleInterp();
+        }
+      });
+      interpContent.appendChild(interpToggle);
+      interpOption.appendChild(interpHeading);
+      interpOption.appendChild(interpContent);
+      playerCategory.appendChild(interpOption);
+      const aspectOption = document.createElement("div");
+      aspectOption.className = "enhanced-option";
+      const aspectHeading = document.createElement("div");
+      aspectHeading.className = "enhanced-option-heading";
+      const aspectLabel = document.createElement("div");
+      aspectLabel.className = "enhanced-option-label";
+      aspectLabel.textContent = "Video Aspect Ratio";
+      const aspectDesc = document.createElement("div");
+      aspectDesc.className = "enhanced-option-description";
+      aspectDesc.innerHTML = "Override the video aspect ratio or crop to fill ultrawide screens. During playback, press <b>Shift+A</b> to cycle presets live.";
+      aspectHeading.appendChild(aspectLabel);
+      aspectHeading.appendChild(aspectDesc);
+      const aspectContent = document.createElement("div");
+      aspectContent.className = "enhanced-option-content";
+      const aspectSelect = document.createElement("select");
+      aspectSelect.id = "aspectratioSelect";
+      aspectSelect.className = "enhanced-select";
+      aspectSelect.setAttribute("title", "Video Aspect Ratio");
+      ASPECT_RATIO_PRESETS.forEach((optData) => {
+        const opt = document.createElement("option");
+        opt.value = optData.id;
+        opt.textContent = optData.label;
+        aspectSelect.appendChild(opt);
+      });
+      aspectSelect.value = getAspectRatio();
+      aspectSelect.addEventListener("change", () => {
+        setAspectRatio(aspectSelect.value);
+      });
+      aspectContent.appendChild(aspectSelect);
+      aspectOption.appendChild(aspectHeading);
+      aspectOption.appendChild(aspectContent);
+      playerCategory.appendChild(aspectOption);
+      const subStepOption = document.createElement("div");
+      subStepOption.className = "enhanced-option";
+      const subStepHeading = document.createElement("div");
+      subStepHeading.className = "enhanced-option-heading";
+      const subStepLabel = document.createElement("div");
+      subStepLabel.className = "enhanced-option-label";
+      subStepLabel.textContent = "Subtitle Size Increment";
+      const subStepDesc = document.createElement("div");
+      subStepDesc.className = "enhanced-option-description";
+      subStepDesc.innerHTML = "Step amount used by the <b>-</b> / <b>+</b> buttons in the player Subtitles menu (10%\u2013400%). Click the percentage in the menu to enter any custom size.";
+      subStepHeading.appendChild(subStepLabel);
+      subStepHeading.appendChild(subStepDesc);
+      const subStepContent = document.createElement("div");
+      subStepContent.className = "enhanced-option-content";
+      const subStepSelect = document.createElement("select");
+      subStepSelect.id = "subsizestepSelect";
+      subStepSelect.className = "enhanced-select";
+      subStepSelect.setAttribute("title", "Subtitle Size Increment");
+      SUBTITLE_SIZE_STEP_PRESETS.forEach((step) => {
+        const opt = document.createElement("option");
+        opt.value = String(step);
+        opt.textContent = `${step}%${step === 5 ? " (Default)" : ""}`;
+        subStepSelect.appendChild(opt);
+      });
+      subStepSelect.value = String(getSubtitleSizeStep());
+      subStepSelect.addEventListener("change", () => {
+        const nextStep = Number(subStepSelect.value);
+        if (Number.isFinite(nextStep) && nextStep >= 1) {
+          setSubtitleSizeStepState(nextStep);
+          postEnhancedMessage("setSubSizeStep", { step: nextStep });
+        }
+      });
+      subStepContent.appendChild(subStepSelect);
+      subStepOption.appendChild(subStepHeading);
+      subStepOption.appendChild(subStepContent);
+      playerCategory.appendChild(subStepOption);
       const statsOption = document.createElement("div");
       statsOption.className = "enhanced-option";
       const statsHeading = document.createElement("div");
@@ -6855,7 +10117,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       statsLabel.textContent = "Stats for Nerds & Quick Shader Menu";
       const statsDesc = document.createElement("div");
       statsDesc.className = "enhanced-option-description";
-      statsDesc.textContent = "During playback, press I to toggle live codec/HDR/hwdec/cache telemetry, or press Ctrl+Shift+U to switch GLSL shaders live.";
+      statsDesc.innerHTML = "During playback, press <b>I</b> to toggle live codec/HDR/hwdec/cache telemetry, <b>Shift+A</b> to cycle aspect ratio, or <b>Ctrl+Shift+U</b> to switch GLSL shaders live.";
       statsHeading.appendChild(statsLabel);
       statsHeading.appendChild(statsDesc);
       statsOption.appendChild(statsHeading);
@@ -6870,6 +10132,9 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       shadersGrid.id = "enhanced-shaders-grid";
       playerCategory.appendChild(shadersGrid);
       page.appendChild(playerCategory);
+      const controllerCategory = createCategory("enhanced-controller-category", "controller", "Controller", sampleGroup);
+      buildControllerCategoryContent(controllerCategory);
+      page.appendChild(controllerCategory);
       const generalCategory = createCategory("enhanced-general-category", "general", "General", sampleGroup);
       const discordOption = document.createElement("div");
       discordOption.className = "enhanced-option";
@@ -6937,6 +10202,77 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       backupOption.appendChild(backupHeading);
       backupOption.appendChild(backupContent);
       generalCategory.appendChild(backupOption);
+      const extPlayerOption = document.createElement("div");
+      extPlayerOption.className = "enhanced-option";
+      const extPlayerHeading = document.createElement("div");
+      extPlayerHeading.className = "enhanced-option-heading";
+      const extPlayerLabel = document.createElement("div");
+      extPlayerLabel.className = "enhanced-option-label";
+      extPlayerLabel.textContent = "External Player";
+      const extPlayerDesc = document.createElement("div");
+      extPlayerDesc.className = "enhanced-option-description";
+      extPlayerDesc.textContent = "Open streams in an external player (VLC or standalone MPV) with resume seek, subtitles, Discord RPC, and automatic Continue Watching sync.";
+      extPlayerHeading.appendChild(extPlayerLabel);
+      extPlayerHeading.appendChild(extPlayerDesc);
+      const extPlayerContent = document.createElement("div");
+      extPlayerContent.className = "enhanced-option-content";
+      const extPlayerSelect = document.createElement("select");
+      extPlayerSelect.id = "external-player-dropdown";
+      extPlayerSelect.className = "enhanced-select";
+      extPlayerSelect.setAttribute("title", "External Player");
+      [
+        { value: "disabled", label: "Disabled (Built-in MPV)" },
+        { value: "mpv", label: "MPV" },
+        { value: "vlc", label: "VLC" }
+      ].forEach((optData) => {
+        const opt = document.createElement("option");
+        opt.value = optData.value;
+        opt.textContent = optData.label;
+        extPlayerSelect.appendChild(opt);
+      });
+      extPlayerSelect.value = getExternalPlayer();
+      extPlayerSelect.addEventListener("change", () => {
+        setExternalPlayer(extPlayerSelect.value);
+      });
+      extPlayerContent.appendChild(extPlayerSelect);
+      extPlayerOption.appendChild(extPlayerHeading);
+      extPlayerOption.appendChild(extPlayerContent);
+      generalCategory.appendChild(extPlayerOption);
+      const buildExtPathRow = (player, title, placeholder) => {
+        const row = document.createElement("div");
+        row.id = `${player}-path-option`;
+        row.className = "enhanced-option";
+        row.style.display = getExternalPlayer() === player ? "" : "none";
+        const heading2 = document.createElement("div");
+        heading2.className = "enhanced-option-heading";
+        const label = document.createElement("div");
+        label.className = "enhanced-option-label";
+        label.textContent = title;
+        const desc = document.createElement("div");
+        desc.className = "enhanced-option-description";
+        desc.textContent = "Leave blank to auto-detect from system PATH.";
+        heading2.appendChild(label);
+        heading2.appendChild(desc);
+        const group = document.createElement("div");
+        group.className = "enhanced-option-input-group";
+        const input = document.createElement("input");
+        input.id = `external-player-${player}-path`;
+        input.type = "text";
+        input.className = "enhanced-text-input";
+        input.placeholder = placeholder;
+        input.spellcheck = false;
+        input.autocomplete = "off";
+        input.value = getExternalPlayerPath(player);
+        input.addEventListener("change", () => {
+          setExternalPlayerPath(player, input.value);
+        });
+        group.appendChild(input);
+        row.appendChild(heading2);
+        row.appendChild(group);
+        return row;
+      };
+      generalCategory.appendChild(buildExtPathRow("vlc", "Custom VLC Executable Path", "/usr/bin/vlc"));
+      generalCategory.appendChild(buildExtPathRow("mpv", "Custom MPV Executable Path", "/usr/bin/mpv"));
       page.appendChild(generalCategory);
       const serverCategory = createCategory("enhanced-server-category", "server", "Streaming Server", sampleGroup);
       const openServerBtn = createOptionButton("openserverfolderBtn", "Open Server Folder");
@@ -7047,6 +10383,12 @@ Please place server.js in the folder or start Stremio Service. Would you like to
         "rememberWindowState",
         "Remember window state",
         "Save and restore window dimensions, maximized and fullscreen state.",
+        false
+      ));
+      preferencesCategory.appendChild(createShellToggleOption(
+        "closeToTray",
+        "Close to system tray",
+        "Hide the window to the system tray instead of quitting when clicking the close button.",
         false
       ));
       preferencesCategory.appendChild(createShellToggleOption(
@@ -7208,9 +10550,14 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       syncThumbnailPreviewSizeSelect();
       syncDiscordRpcToggle();
       syncChapterMarkersToggle();
+      syncFrameInterpolationToggle();
+      syncAspectRatioSelect();
+      syncSubtitleSizeStepSelect();
+      syncExternalPlayerUI();
       syncShaderSettingsUI();
       syncShellPreferencesUI();
       updateRoute();
+      settingsSearch.sync();
     }).catch((err) => {
       console.warn("[Enhanced] Waiting for settings page:", err);
     });
@@ -7225,12 +10572,16 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     }
     injectSettingsStyles();
     updateRoute();
-    if (document.getElementById("enhanced") && document.querySelector("[data-enhanced-nav]")) return;
+    if (document.getElementById("enhanced")) {
+      syncNav();
+      settingsSearch.sync();
+      return;
+    }
     if (isBuilding && Date.now() - buildStartedAt < 1e4) return;
     isBuilding = true;
     buildStartedAt = Date.now();
     document.getElementById("enhanced")?.closest(".enhanced-page-container")?.remove();
-    document.querySelector("[data-enhanced-nav]")?.remove();
+    document.querySelectorAll("[data-enhanced-nav], [data-enhanced-hub-nav]").forEach((el) => el.remove());
     postEnhancedMessage("getData");
     Promise.allSettled([buildSettingsPage(), buildNavGroup()]).finally(() => {
       isBuilding = false;
@@ -7241,69 +10592,1449 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   var STYLE_ID = "stremio-enhanced-spatial-nav-fix";
   var PATCH_POLL_INTERVAL_MS = 100;
   var PATCH_TIMEOUT_MS = 15e3;
-  var initialized7 = false;
-  var patched = false;
+  var NAV_INPUT_TTL_MS = 1200;
+  var NAV_KEYS = /* @__PURE__ */ new Set([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Tab",
+    "PageUp",
+    "PageDown",
+    "Home",
+    "End"
+  ]);
+  var ARROW_TO_DIR = {
+    ArrowUp: "up",
+    ArrowDown: "down",
+    ArrowLeft: "left",
+    ArrowRight: "right"
+  };
+  var FOCUSABLE_SELECTOR = [
+    'a[href]:not([tabindex="-1"]):not([data-gamepad-skip])',
+    'button:not([disabled]):not([tabindex="-1"]):not([data-gamepad-skip])',
+    'input:not([disabled]):not([type="hidden"]):not([tabindex="-1"]):not([data-gamepad-skip])',
+    'select:not([disabled]):not([tabindex="-1"]):not([data-gamepad-skip])',
+    'textarea:not([disabled]):not([tabindex="-1"]):not([data-gamepad-skip])',
+    '[tabindex]:not([tabindex="-1"]):not([data-gamepad-skip])',
+    '[role="button"]:not([aria-disabled="true"]):not([tabindex="-1"]):not([data-gamepad-skip])',
+    '[role="switch"]:not([aria-disabled="true"]):not([tabindex="-1"]):not([data-gamepad-skip])'
+  ].join(", ");
+  var CARD_CONTAINER_SELECTOR = [
+    '[class*="meta-item-container-"]',
+    '[class*="meta-item-"]:not([class*="meta-item-link-"])',
+    '[class*="video-container-"]',
+    '[class*="addon-container-"]',
+    ".marketplace-item-card",
+    ".enhanced-option",
+    ".enhanced-shader-card"
+  ].join(", ");
+  var MODAL_SELECTOR2 = [
+    "#enhanced-controller-select-modal",
+    "#stremio-enhanced-shader-popover",
+    '[class*="subtitles-menu-container-"]',
+    '[class*="audio-menu-container-"]',
+    '[class*="videos-menu-container-"]',
+    '[class*="speed-menu-container-"]',
+    '[class*="options-menu-container-"]',
+    '[class*="info-menu-container-"]',
+    '[class*="statistics-menu-container-"]',
+    '[class*="side-drawer-"]',
+    '[class*="modal-dialog-container-"]',
+    '[id^="alert-modal-"]',
+    '[id$="-settings-modal"]',
+    '[id^="enhanced-prompt-modal"]',
+    '[class*="modals-container-"] > *'
+  ].join(", ");
+  var initialized10 = false;
+  var patchedSearch = false;
+  var patchedFocus = false;
+  var lastInputWasNav = false;
+  var lastNavTimestamp = 0;
+  var lastNavDir = null;
+  var lastNavOrigin = null;
+  var pendingSpatialTarget = null;
+  var lastContentFocus = null;
+  var lastCycleTabAt = 0;
+  var lastCycleTabDelta = 0;
+  function isPlayerRoute7() {
+    const hash = window.location.hash || "";
+    return hash.startsWith("#/player") || hash.includes("/player/");
+  }
+  function markNavInput(dir, origin) {
+    lastInputWasNav = true;
+    lastNavTimestamp = Date.now();
+    if (dir !== void 0) lastNavDir = dir;
+    if (origin !== void 0) lastNavOrigin = origin;
+  }
+  function getInterfaceScale() {
+    const raw = parseFloat(
+      window.getComputedStyle(document.documentElement).getPropertyValue("--interface-scale")
+    );
+    return Number.isFinite(raw) && raw > 0 ? raw : 1;
+  }
+  function toInterfaceRect(rect, scale) {
+    if (scale === 1) {
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height
+      };
+    }
+    return {
+      left: rect.left / scale,
+      right: rect.right / scale,
+      top: rect.top / scale,
+      bottom: rect.bottom / scale,
+      width: rect.width / scale,
+      height: rect.height / scale
+    };
+  }
+  function getHorizontalRowContainer(el) {
+    if (!(el instanceof Element)) return null;
+    const items = el.closest('[class*="meta-items-container-"]');
+    if (!items) return null;
+    const style = window.getComputedStyle(items);
+    const isScrollableX = style.overflowX === "auto" || style.overflowX === "scroll" || style.overflowX === "overlay";
+    const isSingleRowFlex = (style.display === "flex" || style.display === "inline-flex") && style.flexDirection === "row" && style.flexWrap !== "wrap";
+    return isScrollableX || isSingleRowFlex ? items : null;
+  }
+  function isActiveRouteElement(el) {
+    const rc = el.closest(".route-container");
+    if (!rc || !rc.parentElement) return true;
+    return rc === rc.parentElement.lastElementChild;
+  }
   function isCandidateVisibleForSpatialNav(el) {
     if (!(el instanceof Element)) return false;
+    if (!el.isConnected) return false;
+    if (el.hasAttribute("disabled")) return false;
+    if (el.getAttribute("aria-disabled") === "true") return false;
+    if (el.getAttribute("aria-hidden") === "true") return false;
+    if (el.closest('[inert], [aria-hidden="true"]')) return false;
+    if (!isActiveRouteElement(el)) return false;
     if (el.getClientRects().length === 0) return false;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 && rect.height <= 0) return false;
+    if (rect.width <= 0 || rect.height <= 0) return false;
     const style = window.getComputedStyle(el);
-    if (style.visibility === "hidden" || style.visibility === "collapse" || style.opacity === "0") {
+    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || parseFloat(style.opacity) === 0) {
       return false;
+    }
+    let anc = el.parentElement;
+    while (anc && anc !== document.documentElement) {
+      const ancStyle = window.getComputedStyle(anc);
+      if (parseFloat(ancStyle.opacity) === 0) {
+        return false;
+      }
+      anc = anc.parentElement;
     }
     return true;
   }
+  function findHorizontalRowCandidate(origin, row, dir) {
+    if (dir !== "left" && dir !== "right") return null;
+    const candidates = Array.from(row.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+      (el) => el !== origin && isCandidateVisibleForSpatialNav(el)
+    );
+    if (!candidates.length) return null;
+    const originRect = origin.getBoundingClientRect();
+    const originCx = originRect.left + originRect.width / 2;
+    const originCy = originRect.top + originRect.height / 2;
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      let primary = 0;
+      if (dir === "right") {
+        if (cx <= originCx + 2) continue;
+        primary = Math.max(0, r.left - originRect.right) + (cx - originCx) * 0.25;
+      } else {
+        if (cx >= originCx - 2) continue;
+        primary = Math.max(0, originRect.left - r.right) + (originCx - cx) * 0.25;
+      }
+      const score = primary + Math.abs(cy - originCy) * 2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    return best;
+  }
+  function getActiveModalContainer() {
+    const matches = Array.from(document.querySelectorAll(MODAL_SELECTOR2));
+    for (let i = matches.length - 1; i >= 0; i--) {
+      const modal = matches[i];
+      if (isCandidateVisibleForSpatialNav(modal)) {
+        return modal;
+      }
+    }
+    return null;
+  }
+  function isRootSearchContainer(container) {
+    return !container || container === document || container === document.documentElement || container === document.body;
+  }
+  function ensureNavBarsFocusable() {
+    const navItems = document.querySelectorAll(
+      '[class*="vertical-nav-bar"] [class*="nav-tab-button"], [class*="horizontal-nav-bar"] [class*="back-button"], [class*="horizontal-nav-bar"] [class*="button-container"]'
+    );
+    for (let i = 0; i < navItems.length; i++) {
+      const item = navItems[i];
+      if (!(item instanceof HTMLElement)) continue;
+      if (!isCandidateVisibleForSpatialNav(item)) continue;
+      if (item.querySelector(FOCUSABLE_SELECTOR)) continue;
+      if (item.tabIndex < 0) {
+        item.setAttribute("tabindex", "0");
+      }
+    }
+  }
+  function getElementCenter(rect) {
+    return {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2
+    };
+  }
+  function pickNearestElement(candidates, refEl) {
+    if (!candidates.length) return null;
+    if (!(refEl instanceof Element) || refEl === document.body || refEl === document.documentElement) {
+      return candidates[0];
+    }
+    const refCenter = getElementCenter(refEl.getBoundingClientRect());
+    let best = candidates[0];
+    let bestDist = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      const c = getElementCenter(el.getBoundingClientRect());
+      const dx = c.x - refCenter.x;
+      const dy = c.y - refCenter.y;
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = el;
+      }
+    }
+    return best;
+  }
+  function normalizeRouteHash(hash) {
+    return (hash || "").trim().replace(/\/+$/, "").toLowerCase();
+  }
+  function isExternalSettingsLink(el) {
+    if (el.getAttribute("target") === "_blank") return true;
+    const href = (el.getAttribute("href") || "").trim();
+    if (!href) return false;
+    return /^(https?:|mailto:|tel:|javascript:)/i.test(href);
+  }
+  function isNavItemMarkedSelected(el) {
+    return Array.from(el.classList).some((c) => c === "selected" || c.startsWith("selected-")) || el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-current") === "page";
+  }
+  function findActiveSettingsNavIndex(items) {
+    const rawHash = window.location.hash || "";
+    const enhancedMatch = rawHash.match(/^#\/settings\/enhanced(?:\/([a-z]+))?/i);
+    if (enhancedMatch) {
+      const cat = (enhancedMatch[1] || "themes").toLowerCase();
+      const byData = items.findIndex(
+        (el) => (el.getAttribute("data-enhanced-item") || "").toLowerCase() === cat
+      );
+      if (byData >= 0) return byData;
+      const expectedHref = `#/settings/enhanced/${cat}`;
+      const byHref = items.findIndex(
+        (el) => normalizeRouteHash(el.getAttribute("href")) === expectedHref
+      );
+      if (byHref >= 0) return byHref;
+    }
+    const normHash = normalizeRouteHash(rawHash);
+    if (normHash.startsWith("#/settings")) {
+      const byHref = items.findIndex(
+        (el) => !el.hasAttribute("data-enhanced-item") && normalizeRouteHash(el.getAttribute("href")) === normHash
+      );
+      if (byHref >= 0) return byHref;
+      const nativeSelected = items.findIndex(
+        (el) => !el.hasAttribute("data-enhanced-item") && isNavItemMarkedSelected(el)
+      );
+      if (nativeSelected >= 0) return nativeSelected;
+    }
+    return items.findIndex(isNavItemMarkedSelected);
+  }
+  function pickSelectedOrNearest(container, selector, refEl) {
+    if (!container) return null;
+    const all = Array.from(container.querySelectorAll(selector)).filter(isCandidateVisibleForSpatialNav);
+    if (!all.length) return null;
+    if (container.matches('[class*="settings-content-"] > nav')) {
+      const idx = findActiveSettingsNavIndex(all);
+      if (idx >= 0) return all[idx];
+    }
+    const selected = all.find(isNavItemMarkedSelected);
+    return selected || pickNearestElement(all, refEl);
+  }
+  function getActiveContentRoot() {
+    const routeContainers = document.querySelectorAll(".route-container");
+    if (routeContainers.length > 0) {
+      return routeContainers[routeContainers.length - 1];
+    }
+    return document.body;
+  }
+  function isNavOrModalElement(el) {
+    if (!(el instanceof Element)) return false;
+    return Boolean(
+      el.closest('[class*="vertical-nav-bar"]') || el.closest('[class*="horizontal-nav-bar"]') || el.closest('[class*="settings-content-"] > nav') || el.closest(MODAL_SELECTOR2)
+    );
+  }
+  function getVisibleContentFocusables() {
+    const root = getActiveContentRoot();
+    if (!root) return [];
+    const all = Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR));
+    return all.filter((el) => !isNavOrModalElement(el) && isCandidateVisibleForSpatialNav(el));
+  }
+  function pickBestContentTarget(refEl, preferTopLeft) {
+    if (lastContentFocus && lastContentFocus.isConnected && !isNavOrModalElement(lastContentFocus) && isCandidateVisibleForSpatialNav(lastContentFocus)) {
+      const r = lastContentFocus.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth) {
+        return lastContentFocus;
+      }
+    }
+    const candidates = getVisibleContentFocusables();
+    if (!candidates.length) return null;
+    const inViewport = candidates.filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+    });
+    const pool = inViewport.length ? inViewport : candidates;
+    if (!preferTopLeft && refEl instanceof Element && refEl !== document.body && refEl !== document.documentElement) {
+      const refRect = refEl.getBoundingClientRect();
+      const refY = refRect.top + refRect.height / 2;
+      let best = pool[0];
+      let bestScore2 = Infinity;
+      for (let i = 0; i < pool.length; i++) {
+        const r = pool[i].getBoundingClientRect();
+        const dy = Math.abs(r.top + r.height / 2 - refY);
+        const score = r.left + dy * 0.65;
+        if (score < bestScore2) {
+          bestScore2 = score;
+          best = pool[i];
+        }
+      }
+      return best;
+    }
+    let topLeft = pool[0];
+    let bestScore = Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const r = pool[i].getBoundingClientRect();
+      const score = r.top * 2 + r.left;
+      if (score < bestScore) {
+        bestScore = score;
+        topLeft = pool[i];
+      }
+    }
+    return topLeft;
+  }
+  function getActiveSettingsPane() {
+    const settingsContent = document.querySelector('[class*="settings-content-"]');
+    if (!settingsContent || !isCandidateVisibleForSpatialNav(settingsContent)) return null;
+    if (settingsContent.classList.contains("enhanced-open") && !settingsContent.classList.contains("enhanced-searching")) {
+      const page = document.getElementById("enhanced");
+      const activeCat = page && page.getAttribute("data-show");
+      if (page && activeCat) {
+        const catEl = page.querySelector(`.enhanced-category[data-category="${activeCat}"]`);
+        if (catEl && isCandidateVisibleForSpatialNav(catEl)) {
+          return catEl;
+        }
+      }
+      if (page && isCandidateVisibleForSpatialNav(page)) {
+        return page;
+      }
+    }
+    const pane = settingsContent.querySelector('[class*="pane-"]');
+    return pane && isCandidateVisibleForSpatialNav(pane) ? pane : null;
+  }
+  function findDirectionalFallback(originEl, dir) {
+    if (isPlayerRoute7()) return null;
+    if (getActiveModalContainer()) return null;
+    const origin = originEl instanceof Element ? originEl : document.activeElement;
+    if (origin instanceof HTMLElement) {
+      if (origin.tagName === "SELECT") return null;
+      if ((dir === "left" || dir === "right") && (origin.tagName === "INPUT" || origin.tagName === "TEXTAREA" || origin.isContentEditable)) {
+        return null;
+      }
+    }
+    ensureNavBarsFocusable();
+    const verticalNav = Array.from(document.querySelectorAll('[class*="vertical-nav-bar"]')).find(isCandidateVisibleForSpatialNav) || null;
+    const horizontalNav = Array.from(document.querySelectorAll('[class*="horizontal-nav-bar"]')).find(isCandidateVisibleForSpatialNav) || null;
+    const settingsNav = Array.from(document.querySelectorAll('[class*="settings-content-"] > nav')).find(isCandidateVisibleForSpatialNav) || null;
+    const settingsPane = getActiveSettingsPane();
+    const inVerticalNav = Boolean(origin && verticalNav && verticalNav.contains(origin));
+    const inHorizontalNav = Boolean(origin && horizontalNav && horizontalNav.contains(origin));
+    const inSettingsNav = Boolean(origin && settingsNav && settingsNav.contains(origin));
+    const inSettingsPane = Boolean(
+      origin && (settingsPane && settingsPane.contains(origin) || origin.closest('[class*="settings-content-"] > [class*="pane-"]'))
+    );
+    if (dir === "left") {
+      if (inSettingsPane && settingsNav) {
+        return pickSelectedOrNearest(settingsNav, FOCUSABLE_SELECTOR, origin);
+      }
+      if (inSettingsNav && verticalNav) {
+        return pickSelectedOrNearest(verticalNav, FOCUSABLE_SELECTOR, origin);
+      }
+      if (!inVerticalNav && verticalNav) {
+        return pickSelectedOrNearest(verticalNav, FOCUSABLE_SELECTOR, origin);
+      }
+      return null;
+    }
+    if (dir === "right") {
+      if (inVerticalNav) {
+        if (settingsNav) {
+          return pickSelectedOrNearest(settingsNav, FOCUSABLE_SELECTOR, origin);
+        }
+        return pickBestContentTarget(origin, false);
+      }
+      if (inSettingsNav && settingsPane) {
+        const paneFocusables = Array.from(settingsPane.querySelectorAll(FOCUSABLE_SELECTOR)).filter(isCandidateVisibleForSpatialNav);
+        return pickNearestElement(paneFocusables, origin);
+      }
+      return null;
+    }
+    if (dir === "up") {
+      if (!inHorizontalNav && !inVerticalNav && horizontalNav) {
+        const hItems = Array.from(horizontalNav.querySelectorAll(FOCUSABLE_SELECTOR)).filter(isCandidateVisibleForSpatialNav);
+        return pickNearestElement(hItems, origin);
+      }
+      return null;
+    }
+    if (dir === "down") {
+      if (inHorizontalNav) {
+        return pickBestContentTarget(origin, true);
+      }
+      return null;
+    }
+    return null;
+  }
+  function getTopOverlayBottom(scale) {
+    const s = scale || 1;
+    const vpHeight = window.innerHeight / s;
+    let maxBottom = 0;
+    const bars = document.querySelectorAll('[class*="horizontal-nav-bar"], #title-bar, .title-bar');
+    for (let i = 0; i < bars.length; i++) {
+      const bar = bars[i];
+      if (!isCandidateVisibleForSpatialNav(bar)) continue;
+      const r = toInterfaceRect(bar.getBoundingClientRect(), s);
+      if (r.height > 0 && r.top <= 80 && r.bottom < vpHeight * 0.45) {
+        if (r.bottom > maxBottom) {
+          maxBottom = r.bottom;
+        }
+      }
+    }
+    return maxBottom;
+  }
+  function getScrollableAncestors(el) {
+    const scrollers = [];
+    const root = document.scrollingElement || document.documentElement;
+    let cur = el.parentElement;
+    while (cur && cur !== document.documentElement) {
+      const style = window.getComputedStyle(cur);
+      const canY = (style.overflowY === "auto" || style.overflowY === "scroll" || style.overflowY === "overlay") && cur.scrollHeight > cur.clientHeight + 2;
+      const canX = (style.overflowX === "auto" || style.overflowX === "scroll" || style.overflowX === "overlay") && cur.scrollWidth > cur.clientWidth + 2;
+      if (canY || canX) {
+        scrollers.push({ el: cur, canY, canX, isRoot: false });
+      }
+      cur = cur.parentElement;
+    }
+    if (root && (root.scrollHeight > root.clientHeight + 2 || root.scrollWidth > root.clientWidth + 2)) {
+      scrollers.push({
+        el: root,
+        canY: root.scrollHeight > root.clientHeight + 2,
+        canX: root.scrollWidth > root.clientWidth + 2,
+        isRoot: true
+      });
+    }
+    return scrollers;
+  }
+  function smoothScrollElementIntoView(el) {
+    if (!(el instanceof Element) || !el.isConnected || isPlayerRoute7()) return;
+    const scale = getInterfaceScale();
+    const vpWidth = window.innerWidth / scale;
+    const vpHeight = window.innerHeight / scale;
+    const originRow = lastNavOrigin ? getHorizontalRowContainer(lastNavOrigin) : null;
+    const targetRow = getHorizontalRowContainer(el);
+    const stayHorizontalOnly = (lastNavDir === "left" || lastNavDir === "right") && Boolean(originRow && targetRow && originRow === targetRow);
+    const card = el.closest('[class*="meta-item-container-"]') || el.closest(CARD_CONTAINER_SELECTOR);
+    let frameRect = toInterfaceRect(el.getBoundingClientRect(), scale);
+    if (card && isCandidateVisibleForSpatialNav(card)) {
+      const cRect = toInterfaceRect(card.getBoundingClientRect(), scale);
+      if (cRect.width <= vpWidth * 0.85) {
+        frameRect = cRect;
+      }
+    }
+    let headerExtraTop = 0;
+    if (!stayHorizontalOnly) {
+      const metaRow = (card || el).closest('[class*="meta-row-container-"]');
+      if (metaRow) {
+        const header = metaRow.querySelector('[class*="header-container-"], h2, h3');
+        if (header && isCandidateVisibleForSpatialNav(header)) {
+          const hRect = toInterfaceRect(header.getBoundingClientRect(), scale);
+          if (hRect.bottom <= frameRect.top + 16 && frameRect.top - hRect.top <= 140) {
+            headerExtraTop = Math.min(120, Math.max(0, Math.ceil(frameRect.top - hRect.top) + 12));
+          }
+        }
+      }
+    }
+    const isInsideTopBar = Boolean(el.closest('[class*="horizontal-nav-bar"], #title-bar, .title-bar'));
+    const overlayBottom = isInsideTopBar || stayHorizontalOnly ? 0 : getTopOverlayBottom(scale);
+    const prefersReduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior = prefersReduced ? "auto" : "smooth";
+    const padTop = Math.max(20, headerExtraTop);
+    const padBottom = 24;
+    const padX = 24;
+    const scrollers = getScrollableAncestors(el);
+    for (let i = 0; i < scrollers.length; i++) {
+      const { el: scroller, canY, canX, isRoot } = scrollers[i];
+      const allowY = canY && !stayHorizontalOnly;
+      if (!allowY && !canX) continue;
+      const sRect = isRoot ? { left: 0, right: vpWidth, top: 0, bottom: vpHeight } : toInterfaceRect(scroller.getBoundingClientRect(), scale);
+      const visTop = overlayBottom > 0 ? Math.max(sRect.top, overlayBottom + 8) : sRect.top;
+      const visBottom = isRoot ? vpHeight : sRect.bottom;
+      const visLeft = isRoot ? 0 : sRect.left;
+      const visRight = isRoot ? vpWidth : sRect.right;
+      let deltaY = 0;
+      if (allowY) {
+        const topBoundary = visTop + padTop;
+        const bottomBoundary = visBottom - padBottom;
+        const topAlign = frameRect.height <= bottomBoundary - topBoundary ? topBoundary : visTop + 8;
+        if (frameRect.top < topAlign) {
+          deltaY = frameRect.top - topAlign;
+        } else if (frameRect.bottom > bottomBoundary) {
+          deltaY = Math.min(
+            frameRect.bottom - bottomBoundary,
+            Math.max(0, frameRect.top - topAlign)
+          );
+        }
+      }
+      let deltaX = 0;
+      if (canX) {
+        const leftBoundary = visLeft + padX;
+        const rightBoundary = visRight - padX;
+        if (frameRect.left < leftBoundary) {
+          deltaX = frameRect.left - leftBoundary;
+        } else if (frameRect.right > rightBoundary) {
+          deltaX = frameRect.right - rightBoundary;
+        }
+      }
+      if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1) continue;
+      const maxScrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const maxScrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+      let targetTop = scroller.scrollTop + deltaY;
+      if (allowY && deltaY < 0 && targetTop <= 100) targetTop = 0;
+      targetTop = Math.max(0, Math.min(maxScrollTop, targetTop));
+      let targetLeft = scroller.scrollLeft + deltaX;
+      if (deltaX < 0 && targetLeft <= 48) targetLeft = 0;
+      targetLeft = Math.max(0, Math.min(maxScrollLeft, targetLeft));
+      const appliedY = allowY ? targetTop - scroller.scrollTop : 0;
+      const appliedX = canX ? targetLeft - scroller.scrollLeft : 0;
+      const shouldScrollY = Math.abs(appliedY) >= 1;
+      const shouldScrollX = Math.abs(appliedX) >= 1;
+      if (!shouldScrollX && !shouldScrollY) continue;
+      if (typeof scroller.scrollTo === "function") {
+        const scrollOpts = { behavior };
+        if (shouldScrollX) scrollOpts.left = targetLeft;
+        if (shouldScrollY) scrollOpts.top = targetTop;
+        scroller.scrollTo(scrollOpts);
+      } else {
+        if (shouldScrollX) scroller.scrollLeft = targetLeft;
+        if (shouldScrollY) scroller.scrollTop = targetTop;
+      }
+      frameRect.top -= appliedY;
+      frameRect.bottom -= appliedY;
+      frameRect.left -= appliedX;
+      frameRect.right -= appliedX;
+    }
+  }
+  function tryPatchFocus() {
+    if (patchedFocus) return true;
+    const proto = HTMLElement.prototype;
+    const origFocus = proto.focus;
+    if (typeof origFocus !== "function") return false;
+    if (origFocus.__isEnhancedFocusPatched) {
+      patchedFocus = true;
+      return true;
+    }
+    const wrappedFocus = function(options) {
+      if (this === pendingSpatialTarget && !isPlayerRoute7() && (!options || options.preventScroll === void 0)) {
+        pendingSpatialTarget = null;
+        return origFocus.call(this, Object.assign({}, options || {}, { preventScroll: true }));
+      }
+      return origFocus.call(this, options);
+    };
+    wrappedFocus.__isEnhancedFocusPatched = true;
+    proto.focus = wrappedFocus;
+    const elProto = Element.prototype;
+    const origScrollIntoView = elProto.scrollIntoView;
+    if (typeof origScrollIntoView === "function" && !origScrollIntoView.__isEnhancedScrollPatched) {
+      const wrappedScrollIntoView = function(...args) {
+        if (this === pendingSpatialTarget && !isPlayerRoute7()) {
+          return;
+        }
+        return origScrollIntoView.apply(this, args);
+      };
+      wrappedScrollIntoView.__isEnhancedScrollPatched = true;
+      elProto.scrollIntoView = wrappedScrollIntoView;
+    }
+    patchedFocus = true;
+    return true;
+  }
   function tryPatchSpatialNavigationSearch() {
-    if (patched) return true;
+    if (patchedSearch) return true;
     const proto = Element.prototype;
     const orig = proto.spatialNavigationSearch;
     if (typeof orig !== "function") return false;
     if (orig.__isEnhancedPatched) {
-      patched = true;
+      patchedSearch = true;
       return true;
     }
     const wrapped = function(dir, opts) {
+      injectSpatialNavStyle();
+      markNavInput(dir, this);
+      let nextOpts = opts;
       if (opts && Array.isArray(opts.candidates)) {
-        const filtered = opts.candidates.filter(isCandidateVisibleForSpatialNav);
-        opts = { ...opts, candidates: filtered };
+        let filtered = opts.candidates.filter(isCandidateVisibleForSpatialNav);
+        const modal = getActiveModalContainer();
+        if (modal && filtered.some((c) => modal.contains(c))) {
+          filtered = filtered.filter((c) => modal.contains(c));
+        }
+        nextOpts = Object.assign({}, opts, { candidates: filtered });
       }
-      return orig.call(this, dir, opts);
+      let result = orig.call(this, dir, nextOpts);
+      if (!result && !isPlayerRoute7() && isRootSearchContainer(nextOpts && nextOpts.container)) {
+        if (this === document.body || this === document.documentElement) {
+          result = pickBestContentTarget(this, true) || findDirectionalFallback(this, dir);
+        } else {
+          result = findDirectionalFallback(this, dir);
+        }
+      }
+      if (result instanceof Element) {
+        pendingSpatialTarget = result;
+        queueMicrotask(() => {
+          if (pendingSpatialTarget === result) {
+            pendingSpatialTarget = null;
+          }
+        });
+      }
+      return result;
     };
     wrapped.__isEnhancedPatched = true;
     proto.spatialNavigationSearch = wrapped;
-    patched = true;
+    patchedSearch = true;
     return true;
   }
   function injectSpatialNavStyle() {
-    if (document.getElementById(STYLE_ID)) return;
+    const existing = document.getElementById(STYLE_ID);
+    if (existing) {
+      if (document.head && existing.parentNode !== document.head) {
+        document.head.appendChild(existing);
+      }
+      return;
+    }
+    const parent = document.head || document.documentElement;
+    if (!parent) return;
     const style = document.createElement("style");
     style.id = STYLE_ID;
-    style.textContent = `
-*, *::before, *::after {
-    --spatial-navigation-action: focus !important;
-}
-`;
-    (document.head || document.documentElement).appendChild(style);
+    style.textContent = [
+      ":root, *, *::before, *::after {",
+      "    --spatial-navigation-action: focus !important;",
+      "}",
+      '[class*="vertical-nav-bar"] [class*="nav-tab-button"]:focus-visible,',
+      '[class*="horizontal-nav-bar"] [class*="back-button"]:focus-visible,',
+      '[class*="horizontal-nav-bar"] [class*="button-container"]:focus-visible,',
+      '[class*="settings-content-"] > nav a:focus-visible,',
+      'html.enhanced-controller-nav [class*="vertical-nav-bar"] [class*="nav-tab-button"]:focus,',
+      'html.enhanced-controller-nav [class*="horizontal-nav-bar"] [class*="back-button"]:focus,',
+      'html.enhanced-controller-nav [class*="horizontal-nav-bar"] [class*="button-container"]:focus,',
+      'html.enhanced-controller-nav [class*="settings-content-"] > nav a:focus,',
+      "html.enhanced-controller-nav a[href]:focus,",
+      "html.enhanced-controller-nav button:focus,",
+      "html.enhanced-controller-nav input:focus,",
+      "html.enhanced-controller-nav select:focus,",
+      'html.enhanced-controller-nav [tabindex]:not([tabindex="-1"]):focus,',
+      'html.enhanced-controller-nav [role="button"]:focus,',
+      'html.enhanced-controller-nav [role="switch"]:focus {',
+      "    outline: 2px solid var(--accent-color, var(--primary-accent-color, #7b5bf5)) !important;",
+      "    outline-offset: 2px !important;",
+      "    border-radius: var(--border-radius, 0.5rem);",
+      "}",
+      'html.enhanced-controller-nav [class*="vertical-nav-bar"] [class*="nav-tab-button"]:focus,',
+      'html.enhanced-controller-nav [class*="settings-content-"] > nav a:focus {',
+      "    background-color: rgba(123, 91, 245, 0.22) !important;",
+      "}"
+    ].join("\n");
+    parent.appendChild(style);
+  }
+  function openSelectPicker(selectEl) {
+    const existing = document.getElementById("enhanced-controller-select-modal");
+    if (existing) existing.remove();
+    const overlay = document.createElement("div");
+    overlay.id = "enhanced-controller-select-modal";
+    overlay.className = "enhanced-select-modal-overlay";
+    Object.assign(overlay.style, {
+      position: "fixed",
+      inset: "0",
+      background: "rgba(0, 0, 0, 0.65)",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      zIndex: "2147483646"
+    });
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    Object.assign(dialog.style, {
+      background: "#181720",
+      border: "1px solid rgba(255, 255, 255, 0.14)",
+      borderRadius: "14px",
+      padding: "16px",
+      minWidth: "280px",
+      maxWidth: "440px",
+      maxHeight: "70vh",
+      overflowY: "auto",
+      boxShadow: "0 16px 48px rgba(0, 0, 0, 0.6)",
+      display: "flex",
+      flexDirection: "column",
+      gap: "6px"
+    });
+    const closePicker = () => {
+      overlay.remove();
+      if (selectEl.isConnected) {
+        selectEl.focus({ preventScroll: true });
+      }
+    };
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) closePicker();
+    });
+    let selectedBtn = null;
+    const options = Array.from(selectEl.options);
+    for (let i = 0; i < options.length; i++) {
+      const opt = options[i];
+      if (opt.disabled) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = opt.textContent || opt.value;
+      const isSelected = opt.value === selectEl.value;
+      Object.assign(btn.style, {
+        textAlign: "left",
+        padding: "10px 14px",
+        borderRadius: "8px",
+        border: "1px solid transparent",
+        background: isSelected ? "rgba(123, 91, 245, 0.32)" : "rgba(255, 255, 255, 0.06)",
+        color: "#ffffff",
+        fontSize: "0.95rem",
+        cursor: "pointer",
+        width: "100%"
+      });
+      btn.addEventListener("mouseenter", () => {
+        btn.style.background = "rgba(123, 91, 245, 0.45)";
+      });
+      btn.addEventListener("mouseleave", () => {
+        btn.style.background = isSelected ? "rgba(123, 91, 245, 0.32)" : "rgba(255, 255, 255, 0.06)";
+      });
+      btn.addEventListener("click", () => {
+        if (selectEl.value !== opt.value) {
+          selectEl.value = opt.value;
+          selectEl.dispatchEvent(new Event("input", { bubbles: true }));
+          selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        closePicker();
+      });
+      dialog.appendChild(btn);
+      if (isSelected) selectedBtn = btn;
+    }
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    const toFocus = selectedBtn || dialog.querySelector("button");
+    if (toFocus instanceof HTMLElement) {
+      markNavInput();
+      toFocus.focus({ preventScroll: true });
+    }
+    return true;
+  }
+  function activateElement(el) {
+    if (!(el instanceof HTMLElement)) return false;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      el.focus();
+      if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio" || el.type === "button" || el.type === "submit")) {
+        el.click();
+      }
+      return true;
+    }
+    if (el instanceof HTMLSelectElement) {
+      return openSelectPicker(el);
+    }
+    el.click();
+    return true;
+  }
+  function findOffscreenDirectionalCandidate(origin, dir, modal, excludeNav) {
+    const originRect = origin.getBoundingClientRect();
+    const originCx = originRect.left + originRect.width / 2;
+    const originCy = originRect.top + originRect.height / 2;
+    let scope = modal;
+    if (!scope) {
+      const inSettingsNav = origin.closest('[class*="settings-content-"] > nav');
+      const inVerticalNav = origin.closest('[class*="vertical-nav-bar"]');
+      const inHorizontalNav = origin.closest('[class*="horizontal-nav-bar"]');
+      const settingsPane = getActiveSettingsPane();
+      if (inSettingsNav) scope = inSettingsNav;
+      else if (inVerticalNav) scope = inVerticalNav;
+      else if (inHorizontalNav) scope = inHorizontalNav;
+      else if (settingsPane && settingsPane.contains(origin)) scope = settingsPane;
+      else scope = getActiveContentRoot();
+    }
+    if (!scope) return null;
+    const candidates = Array.from(scope.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+      (el) => el !== origin && (!excludeNav || !isNavOrModalElement(el)) && isCandidateVisibleForSpatialNav(el)
+    );
+    if (!candidates.length) return null;
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      let primary = 0;
+      let secondary = 0;
+      if (dir === "down") {
+        if (cy <= originCy + 4 || r.top < originRect.top + 4) continue;
+        primary = Math.max(0, r.top - originRect.bottom) + (cy - originCy) * 0.25;
+        secondary = Math.abs(cx - originCx);
+      } else if (dir === "up") {
+        if (cy >= originCy - 4 || r.bottom > originRect.bottom - 4) continue;
+        primary = Math.max(0, originRect.top - r.bottom) + (originCy - cy) * 0.25;
+        secondary = Math.abs(cx - originCx);
+      } else if (dir === "right") {
+        if (cx <= originCx + 4 || r.left < originRect.left + 4) continue;
+        primary = Math.max(0, r.left - originRect.right) + (cx - originCx) * 0.25;
+        secondary = Math.abs(cy - originCy);
+      } else if (dir === "left") {
+        if (cx >= originCx - 4 || r.right > originRect.right - 4) continue;
+        primary = Math.max(0, originRect.left - r.right) + (originCx - cx) * 0.25;
+        secondary = Math.abs(cy - originCy);
+      } else {
+        continue;
+      }
+      const score = primary + secondary * 0.45;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    return best;
+  }
+  function navigateDirection(dir) {
+    if (!dir) return false;
+    injectSpatialNavStyle();
+    ensureNavBarsFocusable();
+    const modal = getActiveModalContainer();
+    const active = document.activeElement;
+    markNavInput(dir, active);
+    const hasValidFocus = Boolean(
+      active && active !== document.body && active !== document.documentElement && isCandidateVisibleForSpatialNav(active) && (!modal || modal.contains(active))
+    );
+    if (!hasValidFocus || !active) {
+      if (modal) {
+        const modalFocusables = Array.from(modal.querySelectorAll(FOCUSABLE_SELECTOR)).filter(isCandidateVisibleForSpatialNav);
+        if (modalFocusables.length && modalFocusables[0] instanceof HTMLElement) {
+          modalFocusables[0].focus({ preventScroll: true });
+          return true;
+        }
+        return false;
+      }
+      const first = pickBestContentTarget(document.body, true) || findDirectionalFallback(document.body, dir);
+      if (first instanceof HTMLElement) {
+        first.focus({ preventScroll: true });
+        return true;
+      }
+      return false;
+    }
+    let next = null;
+    const originInNav = isNavOrModalElement(active);
+    const originRow = !modal && !originInNav ? getHorizontalRowContainer(active) : null;
+    if (originRow && (dir === "left" || dir === "right")) {
+      next = findHorizontalRowCandidate(active, originRow, dir);
+      if (next instanceof HTMLElement) {
+        next.focus({ preventScroll: true });
+        return true;
+      }
+      if (dir === "left") {
+        const sidebarFallback = findDirectionalFallback(active, "left");
+        if (sidebarFallback instanceof HTMLElement) {
+          sidebarFallback.focus({ preventScroll: true });
+          return true;
+        }
+      }
+      return false;
+    }
+    if (typeof active.spatialNavigationSearch === "function") {
+      next = active.spatialNavigationSearch(dir, modal ? { container: modal } : void 0);
+    }
+    if (dir === "up" && !modal && !originInNav && next instanceof Element && Boolean(next.closest('[class*="horizontal-nav-bar"], #title-bar, .title-bar'))) {
+      const contentAbove = findOffscreenDirectionalCandidate(active, "up", null, true);
+      if (contentAbove) {
+        next = contentAbove;
+      }
+    }
+    if (!next) {
+      next = findOffscreenDirectionalCandidate(active, dir, modal, !originInNav);
+    }
+    if (!next && !modal) {
+      next = findDirectionalFallback(active, dir);
+    }
+    if (next instanceof HTMLElement) {
+      next.focus({ preventScroll: true });
+      return true;
+    }
+    if (dir === "down" || dir === "up") {
+      const scrollers = getScrollableAncestors(active);
+      const yScroller = scrollers.find((s) => s.canY);
+      if (yScroller) {
+        yScroller.el.scrollBy({ top: dir === "down" ? 280 : -280, behavior: "smooth" });
+        return true;
+      }
+    }
+    return false;
+  }
+  function closeActiveModal() {
+    const selectModal = document.getElementById("enhanced-controller-select-modal");
+    if (selectModal) {
+      selectModal.remove();
+      return true;
+    }
+    const modal = getActiveModalContainer();
+    if (!modal) return false;
+    const closeBtn = modal.querySelector(
+      '[class*="close-button"], [aria-label*="Close" i], [title*="Close" i], .modal-close-btn'
+    );
+    if (closeBtn instanceof HTMLElement && isCandidateVisibleForSpatialNav(closeBtn)) {
+      closeBtn.click();
+      return true;
+    }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+    return true;
+  }
+  function cycleNavTab(delta) {
+    const now = performance.now();
+    if (delta === lastCycleTabDelta && now - lastCycleTabAt < 35) {
+      return false;
+    }
+    lastCycleTabAt = now;
+    lastCycleTabDelta = delta;
+    ensureNavBarsFocusable();
+    const settingsNav = Array.from(document.querySelectorAll('[class*="settings-content-"] > nav')).find(isCandidateVisibleForSpatialNav);
+    const verticalNav = Array.from(document.querySelectorAll('[class*="vertical-nav-bar"]')).find(isCandidateVisibleForSpatialNav);
+    const isSettingsNav = Boolean(window.location.hash.startsWith("#/settings") && settingsNav);
+    const navContainer = isSettingsNav ? settingsNav : verticalNav;
+    if (!navContainer) return false;
+    const items = Array.from(navContainer.querySelectorAll('a, [class*="nav-tab-button"]')).filter((el) => isCandidateVisibleForSpatialNav(el) && (!isSettingsNav || !isExternalSettingsLink(el)));
+    if (!items.length) return false;
+    let currentIdx = isSettingsNav ? findActiveSettingsNavIndex(items) : items.findIndex(isNavItemMarkedSelected);
+    if (currentIdx < 0) currentIdx = 0;
+    const nextIdx = (currentIdx + delta + items.length) % items.length;
+    const target = items[nextIdx];
+    if (target instanceof HTMLElement) {
+      markNavInput();
+      const isEnhancedItem = target.hasAttribute("data-enhanced-item");
+      const rawHref = target.getAttribute("href") || "";
+      target.click();
+      if (isEnhancedItem && rawHref.startsWith("#") && window.location.hash !== rawHref) {
+        window.location.hash = rawHref;
+      }
+      if (isSettingsNav && typeof window.__STREMIO_ENHANCED_UPDATE_SETTINGS_ROUTE__ === "function") {
+        window.__STREMIO_ENHANCED_UPDATE_SETTINGS_ROUTE__();
+      }
+      target.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
+  var PLAYER_CONTROL_BTN_SELECTOR = [
+    '[class*="control-bar-buttons-container-"] [class*="control-bar-button-"]',
+    '[class*="control-bar-container-"] [class*="control-bar-button-"]',
+    '[class*="control-bar-container-"] [class*="button-container"]',
+    '[class*="control-bar-container-"] button',
+    '[class*="player-container"] [class*="back-button"]'
+  ].join(", ");
+  function getPlayerControlButtons() {
+    const all = Array.from(document.querySelectorAll(PLAYER_CONTROL_BTN_SELECTOR));
+    const unique = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      if (!(el instanceof HTMLElement)) continue;
+      if (seen.has(el)) continue;
+      if (!isCandidateVisibleForSpatialNav(el)) continue;
+      seen.add(el);
+      if (el.tabIndex < 0) el.setAttribute("tabindex", "0");
+      unique.push(el);
+    }
+    return unique;
+  }
+  function focusPlayerControlBar() {
+    injectSpatialNavStyle();
+    markNavInput();
+    const player = document.querySelector('[class*="player-container"]');
+    if (player) {
+      player.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: window.innerWidth / 2, clientY: window.innerHeight - 60 }));
+    }
+    const buttons = getPlayerControlButtons();
+    if (!buttons.length) return false;
+    const bottomBtn = buttons.find((b) => Boolean(b.closest('[class*="control-bar-"]'))) || buttons[0];
+    bottomBtn.focus({ preventScroll: true });
+    return true;
+  }
+  function navigatePlayerControlBar(dir) {
+    const buttons = getPlayerControlButtons();
+    if (!buttons.length) return false;
+    const active = document.activeElement;
+    const idx = active ? buttons.indexOf(active) : -1;
+    if (idx < 0) {
+      const bottomBtn = buttons.find((b) => Boolean(b.closest('[class*="control-bar-"]'))) || buttons[0];
+      bottomBtn.focus({ preventScroll: true });
+      return true;
+    }
+    if (dir === "left" || dir === "up") {
+      const prev = buttons[(idx - 1 + buttons.length) % buttons.length];
+      prev.focus({ preventScroll: true });
+      return true;
+    }
+    if (dir === "right" || dir === "down") {
+      const next = buttons[(idx + 1) % buttons.length];
+      next.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
   }
   function setupKeyboardNavigationFix() {
-    if (initialized7) return;
-    initialized7 = true;
+    if (initialized10) return;
+    initialized10 = true;
+    window.addEventListener("keydown", (e) => {
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && NAV_KEYS.has(e.key)) {
+        markNavInput(ARROW_TO_DIR[e.key] || null, document.activeElement);
+      }
+    }, true);
+    const clearNavMode = () => {
+      lastInputWasNav = false;
+      lastNavDir = null;
+      lastNavOrigin = null;
+      pendingSpatialTarget = null;
+      document.documentElement.classList.remove("enhanced-controller-nav");
+    };
+    window.addEventListener("pointerdown", clearNavMode, { capture: true, passive: true });
+    window.addEventListener("mousedown", clearNavMode, { capture: true, passive: true });
+    window.addEventListener("wheel", clearNavMode, { capture: true, passive: true });
+    document.addEventListener("focusin", (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (!isNavOrModalElement(target) && isCandidateVisibleForSpatialNav(target)) {
+        const routeRoot = getActiveContentRoot();
+        if (routeRoot && routeRoot.contains(target)) {
+          lastContentFocus = target;
+        }
+      }
+      if (lastInputWasNav && Date.now() - lastNavTimestamp < NAV_INPUT_TTL_MS && !isPlayerRoute7()) {
+        smoothScrollElementIntoView(target);
+      }
+    }, true);
+    window.addEventListener("navnotarget", (e) => {
+      if (e.defaultPrevented || isPlayerRoute7()) return;
+      const target = e.target;
+      const isRootTarget = target === document || target === document.documentElement || target === document.body;
+      if (!isRootTarget) return;
+      const dir = e.dir;
+      if (!dir) return;
+      const fallback = findDirectionalFallback(document.activeElement, dir);
+      if (fallback instanceof HTMLElement) {
+        e.preventDefault();
+        fallback.focus({ preventScroll: true });
+      }
+    }, false);
+    window.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || isPlayerRoute7()) return;
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const dir = ARROW_TO_DIR[e.key];
+      if (!dir) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement) return;
+      const modal = getActiveModalContainer();
+      if (modal) {
+        const modalFocusables = Array.from(modal.querySelectorAll(FOCUSABLE_SELECTOR)).filter(isCandidateVisibleForSpatialNav);
+        if (modalFocusables.length && modalFocusables[0] instanceof HTMLElement) {
+          e.preventDefault();
+          modalFocusables[0].focus({ preventScroll: true });
+        }
+        return;
+      }
+      let target = null;
+      if (typeof document.body?.spatialNavigationSearch === "function") {
+        target = document.body.spatialNavigationSearch(dir);
+      }
+      if (!target) {
+        target = pickBestContentTarget(document.body, true) || findDirectionalFallback(document.body, dir);
+      }
+      if (target instanceof HTMLElement) {
+        e.preventDefault();
+        target.focus({ preventScroll: true });
+      }
+    }, false);
+    document.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || isPlayerRoute7()) return;
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (/^(INPUT|TEXTAREA|SELECT|A|BUTTON)$/.test(target.tagName) || target.isContentEditable) return;
+      if (!target.closest('#enhanced, [id$="-settings-modal"], [id^="enhanced-"]')) return;
+      if (target.matches('.toggle-container-lZfHP, .enhanced-button, .modActionBtn, .button-container-zVLH6, [role="button"], [role="switch"]')) {
+        e.preventDefault();
+        target.click();
+      }
+    }, false);
+    const navApi = {
+      navigate: navigateDirection,
+      activateFocused: () => {
+        const active = document.activeElement;
+        if (active && active !== document.body && active !== document.documentElement && isCandidateVisibleForSpatialNav(active)) {
+          return activateElement(active);
+        }
+        const first = pickBestContentTarget(document.body, true);
+        if (first instanceof HTMLElement) {
+          markNavInput();
+          first.focus({ preventScroll: true });
+          return true;
+        }
+        return false;
+      },
+      focusFirst: () => {
+        const modal = getActiveModalContainer();
+        if (modal) {
+          const firstModal = Array.from(modal.querySelectorAll(FOCUSABLE_SELECTOR)).find(isCandidateVisibleForSpatialNav);
+          if (firstModal instanceof HTMLElement) {
+            markNavInput();
+            firstModal.focus({ preventScroll: true });
+            return true;
+          }
+        }
+        const first = pickBestContentTarget(document.body, true);
+        if (first instanceof HTMLElement) {
+          markNavInput();
+          first.focus({ preventScroll: true });
+          return true;
+        }
+        return false;
+      },
+      isModalOpen: () => Boolean(getActiveModalContainer()),
+      closeActiveModal,
+      cycleNavTab
+    };
+    window.__STREMIO_ENHANCED_NAV__ = navApi;
+    window.addEventListener("stremio-enhanced-nav", (e) => {
+      const detail = e?.detail;
+      if (!detail || typeof detail.cmd !== "string") return;
+      document.documentElement.classList.add("enhanced-controller-nav");
+      if (detail.cmd === "navigate") navApi.navigate(detail.dir);
+      else if (detail.cmd === "activate") navApi.activateFocused();
+      else if (detail.cmd === "focusFirst") navApi.focusFirst();
+      else if (detail.cmd === "closeModal") navApi.closeActiveModal();
+      else if (detail.cmd === "cycleTab") navApi.cycleNavTab(detail.delta || 1);
+      else if (detail.cmd === "focusPlayerControls") focusPlayerControlBar();
+      else if (detail.cmd === "navigatePlayerControls") navigatePlayerControlBar(detail.dir);
+      else if (detail.cmd === "blurFocus") {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      } else if (detail.cmd === "openSelectAt" && typeof detail.x === "number" && typeof detail.y === "number") {
+        const hit = document.elementFromPoint(detail.x, detail.y);
+        const sel = hit && hit.closest ? hit.closest("select") : null;
+        if (sel instanceof HTMLSelectElement) {
+          openSelectPicker(sel);
+        }
+      }
+    });
     injectSpatialNavStyle();
-    if (tryPatchSpatialNavigationSearch()) return;
+    tryPatchFocus();
+    tryPatchSpatialNavigationSearch();
+    ensureNavBarsFocusable();
     const onReady = () => {
       injectSpatialNavStyle();
+      tryPatchFocus();
       tryPatchSpatialNavigationSearch();
+      ensureNavBarsFocusable();
     };
     window.addEventListener("DOMContentLoaded", onReady, { once: true });
-    window.addEventListener("load", onReady, { once: true });
-    const startedAt = Date.now();
-    const timer = setInterval(() => {
-      injectSpatialNavStyle();
-      if (tryPatchSpatialNavigationSearch() || Date.now() - startedAt >= PATCH_TIMEOUT_MS) {
-        clearInterval(timer);
+    window.addEventListener("load", onReady);
+    window.addEventListener("hashchange", () => {
+      setTimeout(ensureNavBarsFocusable, 50);
+    });
+    if (!patchedSearch || !patchedFocus) {
+      const startedAt = Date.now();
+      const timer = setInterval(() => {
+        injectSpatialNavStyle();
+        tryPatchFocus();
+        tryPatchSpatialNavigationSearch();
+        if (patchedSearch && patchedFocus || Date.now() - startedAt >= PATCH_TIMEOUT_MS) {
+          clearInterval(timer);
+        }
+      }, PATCH_POLL_INTERVAL_MS);
+    }
+  }
+
+  // src/controller/controllerBadges.ts
+  var BADGE_STYLE_ID = "stremio-enhanced-controller-badges-style";
+  var BADGE_CLASS = "enhanced-controller-badge";
+  function getButtonGlyphVisual(button, style) {
+    if (style === "playstation") {
+      switch (button) {
+        case "a":
+          return { text: "\u2715", bg: "rgba(32, 68, 130, 0.92)", fg: "#8ec5ff", border: "#5c9ce6", round: true };
+        case "b":
+          return { text: "\u25CB", bg: "rgba(128, 36, 52, 0.92)", fg: "#ff99aa", border: "#e85d75", round: true };
+        case "x":
+          return { text: "\u25A1", bg: "rgba(104, 42, 118, 0.92)", fg: "#f1b5ff", border: "#d97be8", round: true };
+        case "y":
+          return { text: "\u25B3", bg: "rgba(24, 96, 76, 0.92)", fg: "#8ff5d6", border: "#4fd1a5", round: true };
+        case "lb":
+          return { text: "L1", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "rb":
+          return { text: "R1", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "lt":
+          return { text: "L2", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "rt":
+          return { text: "R2", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "select":
+          return { text: "SEL", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "start":
+          return { text: "OPT", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "l3":
+          return { text: "L3", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: true };
+        case "r3":
+          return { text: "R3", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: true };
+        default:
+          break;
       }
-    }, PATCH_POLL_INTERVAL_MS);
+    } else if (style === "xbox") {
+      switch (button) {
+        case "a":
+          return { text: "A", bg: "rgba(26, 98, 44, 0.94)", fg: "#a8ffba", border: "#4ec968", round: true };
+        case "b":
+          return { text: "B", bg: "rgba(128, 30, 30, 0.94)", fg: "#ffb0b0", border: "#e05555", round: true };
+        case "x":
+          return { text: "X", bg: "rgba(28, 66, 134, 0.94)", fg: "#a8ccff", border: "#4b8df8", round: true };
+        case "y":
+          return { text: "Y", bg: "rgba(128, 96, 18, 0.94)", fg: "#ffe89a", border: "#f0c43d", round: true };
+        case "lb":
+          return { text: "LB", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "rb":
+          return { text: "RB", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "lt":
+          return { text: "LT", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "rt":
+          return { text: "RT", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "select":
+          return { text: "VIEW", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "start":
+          return { text: "MENU", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "l3":
+          return { text: "LS", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: true };
+        case "r3":
+          return { text: "RS", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: true };
+        default:
+          break;
+      }
+    } else if (style === "nintendo") {
+      switch (button) {
+        case "a":
+          return { text: "B", bg: "rgba(24, 24, 34, 0.94)", fg: "#fff", border: "rgba(255,255,255,0.55)", round: true };
+        case "b":
+          return { text: "A", bg: "rgba(24, 24, 34, 0.94)", fg: "#fff", border: "rgba(255,255,255,0.55)", round: true };
+        case "x":
+          return { text: "Y", bg: "rgba(24, 24, 34, 0.94)", fg: "#fff", border: "rgba(255,255,255,0.55)", round: true };
+        case "y":
+          return { text: "X", bg: "rgba(24, 24, 34, 0.94)", fg: "#fff", border: "rgba(255,255,255,0.55)", round: true };
+        case "lb":
+          return { text: "L", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "rb":
+          return { text: "R", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "lt":
+          return { text: "ZL", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "rt":
+          return { text: "ZR", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: false };
+        case "select":
+          return { text: "-", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: true };
+        case "start":
+          return { text: "+", bg: "rgba(20, 20, 28, 0.92)", fg: "#fff", border: "rgba(255,255,255,0.45)", round: true };
+        default:
+          break;
+      }
+    }
+    const fallbackText = {
+      a: "A",
+      b: "B",
+      x: "X",
+      y: "Y",
+      lb: "LB",
+      rb: "RB",
+      lt: "LT",
+      rt: "RT",
+      select: "SEL",
+      start: "STA",
+      l3: "L3",
+      r3: "R3",
+      dpup: "\u25B2",
+      dpdown: "\u25BC",
+      dpleft: "\u25C0",
+      dpright: "\u25B6"
+    };
+    return {
+      text: fallbackText[button] || button.toUpperCase(),
+      bg: "rgba(22, 22, 30, 0.92)",
+      fg: "#ffffff",
+      border: "rgba(255, 255, 255, 0.45)",
+      round: button.length <= 2
+    };
+  }
+  function injectBadgeStyles() {
+    if (document.getElementById(BADGE_STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = BADGE_STYLE_ID;
+    style.textContent = `
+        .${BADGE_CLASS} {
+            position: absolute;
+            right: -4px;
+            bottom: -4px;
+            min-width: 18px;
+            height: 18px;
+            padding: 0 4px;
+            border-radius: 9px;
+            font-size: 10px;
+            font-weight: 800;
+            line-height: 16px;
+            text-align: center;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            user-select: none;
+            z-index: 5;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+            box-sizing: border-box;
+            letter-spacing: 0.02em;
+        }
+        .${BADGE_CLASS}.round {
+            width: 18px;
+            padding: 0;
+            border-radius: 50%;
+        }
+        .${BADGE_CLASS}.inline {
+            position: static;
+            margin-left: 6px;
+            flex: none;
+        }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+  function clearAllBadges() {
+    const existing = document.querySelectorAll(`.${BADGE_CLASS}`);
+    for (let i = 0; i < existing.length; i++) {
+      existing[i].remove();
+    }
+  }
+  function attachBadge(target, button, style, key, inline = false) {
+    if (!target || !button) return;
+    const visual = getButtonGlyphVisual(button, style);
+    let badge = target.querySelector(`.${BADGE_CLASS}[data-badge-key="${key}"]`);
+    if (!badge) {
+      if (!inline) {
+        const computed = window.getComputedStyle(target);
+        if (computed.position === "static") {
+          target.style.position = "relative";
+        }
+        if (computed.overflow === "hidden") {
+          target.style.overflow = "visible";
+        }
+      }
+      badge = document.createElement("span");
+      badge.className = BADGE_CLASS;
+      badge.setAttribute("data-badge-key", key);
+      badge.setAttribute("aria-hidden", "true");
+      target.appendChild(badge);
+    }
+    badge.classList.toggle("round", visual.round);
+    badge.classList.toggle("inline", inline);
+    badge.textContent = visual.text;
+    badge.style.background = visual.bg;
+    badge.style.color = visual.fg;
+    badge.style.border = `1.5px solid ${visual.border}`;
+  }
+  function syncBadgesNow() {
+    const cfg = controllerEngine.getConfig();
+    if (!cfg.enabled) {
+      clearAllBadges();
+      return;
+    }
+    injectBadgeStyles();
+    const style = controllerEngine.getEffectiveGlyphStyle();
+    const hash = window.location.hash || "";
+    const inPlayer = hash.startsWith("#/player") || hash.includes("/player/") || Boolean(document.querySelector('[class*="player-container"]'));
+    if (inPlayer) {
+      const pb = cfg.playerBindings;
+      const playerRoot = document.querySelector('[class*="player-container"]') || document.body;
+      const playPauseBtn = playerRoot.querySelector('[class*="control-bar-button-"][title*="Play" i], [class*="control-bar-button-"][title*="Pause" i]') || playerRoot.querySelector('[class*="control-bar-buttons-container-"] [class*="control-bar-button-"]');
+      attachBadge(playPauseBtn, pb.playPause[0], style, "playPause");
+      const subBtn = playerRoot.querySelector(
+        '[title*="Subtitle" i], [aria-label*="Subtitle" i], [class*="subtitles-button"]'
+      );
+      attachBadge(subBtn, pb.cycleSubtitles[0], style, "cycleSubtitles");
+      const fsBtn = playerRoot.querySelector(
+        '[title*="Fullscreen" i], [aria-label*="Fullscreen" i], [class*="fullscreen-button"]'
+      );
+      attachBadge(fsBtn, pb.toggleFullscreen[0], style, "toggleFullscreen");
+      const backBtn = playerRoot.querySelector('[class*="back-button"]');
+      attachBadge(backBtn, pb.exitPlayer[0], style, "exitPlayer");
+    } else {
+      const nb = cfg.navBindings;
+      const backBtn = document.querySelector('[class*="horizontal-nav-bar"] [class*="back-button"]');
+      attachBadge(backBtn, nb.back[0], style, "navBack");
+      const searchBar = document.querySelector('[class*="horizontal-nav-bar"] [class*="search-bar-container-"]');
+      attachBadge(searchBar, nb.focusSearch[0], style, "navSearch", true);
+    }
+  }
+  var initialized11 = false;
+  var syncTimer = null;
+  function scheduleSync() {
+    if (syncTimer) return;
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      syncBadgesNow();
+    }, 120);
+  }
+  function setupControllerBadges() {
+    if (initialized11) return;
+    initialized11 = true;
+    controllerEngine.subscribe(() => {
+      syncBadgesNow();
+    });
+    window.addEventListener("hashchange", scheduleSync);
+    const startObserver = () => {
+      if (!document.body) return;
+      const observer4 = new MutationObserver(() => {
+        if (controllerEngine.getConfig().enabled) {
+          scheduleSync();
+        }
+      });
+      observer4.observe(document.body, { childList: true, subtree: true });
+      syncBadgesNow();
+    };
+    if (document.body) {
+      startObserver();
+    } else {
+      window.addEventListener("DOMContentLoaded", startObserver, { once: true });
+    }
   }
 
   // src/index.ts
@@ -7315,6 +12046,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     console.log("[Enhanced] Stremio Enhanced initialized.");
     setupPermanentCore();
     setupKeyboardNavigationFix();
+    setupControllerShim();
     setupLogger();
     setupFetchInterceptor();
     setupEnhancedApi();
@@ -7326,6 +12058,11 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     setupShaderControls();
     setupStatsOverlay();
     setupChapterMarkers();
+    setupPlaybackEnhancements();
+    setupSubtitleSizeControl();
+    setupExternalPlayer();
+    setupControllerEngine();
+    setupControllerBadges();
     setupSettingsTransferHandlers();
     injectFallbackStyles();
     let currentData = {
@@ -7344,6 +12081,10 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       updateThumbnailPreviewData(data);
       updateShaderControlsData(data);
       updateChapterMarkersData(data);
+      updatePlaybackEnhancementsData(data);
+      updateSubtitleSizeData(data);
+      updateExternalPlayerData(data);
+      updateSubtitleProxyUrl(data);
       updateEnhancedSettingsData(data);
       updateShellPreferencesData(data);
       if (data.serverStatus) {
@@ -7392,22 +12133,26 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     window.addEventListener("hashchange", () => {
       ensureBridgeVideo();
       checkSettings();
+      checkExternalPlayer();
     });
     window.addEventListener("popstate", () => {
       ensureBridgeVideo();
       checkSettings();
+      checkExternalPlayer();
     });
     window.addEventListener("DOMContentLoaded", () => {
       ensureBridgeVideo();
       ensureActiveTheme();
       loadEnabledPlugins();
       checkSettings();
+      checkExternalPlayer();
     });
     window.addEventListener("load", () => {
       ensureBridgeVideo();
       ensureActiveTheme();
       loadEnabledPlugins();
       checkSettings();
+      checkExternalPlayer();
     });
     postEnhancedMessage("getData");
     ensureBridgeVideo();

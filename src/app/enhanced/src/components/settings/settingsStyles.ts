@@ -10,13 +10,42 @@ export const SETTINGS_STYLE_ID = 'enhanced-settings-style';
 
 export const SETTINGS_STYLES = `
 .enhanced-page-container { display: none; }
-.enhanced-open .enhanced-page-container { display: block; }
-.enhanced-open .enhanced-settings-pane > :not(.enhanced-page-container) { display: none !important; }
+.enhanced-open:not(.enhanced-searching) .enhanced-page-container { display: block; }
+.enhanced-open:not(.enhanced-searching) .enhanced-settings-pane > :not(.enhanced-page-container) { display: none !important; }
+
+.enhanced-back-link {
+    display: none;
+    align-items: center;
+    gap: 0.35rem;
+    align-self: flex-start;
+    padding: 0.35rem 0.75rem 0.35rem 0.4rem;
+    margin-bottom: 0.25rem;
+    border-radius: var(--border-radius, 0.75rem);
+    color: var(--foreground-color-secondary, rgba(255, 255, 255, 0.7));
+    font-size: 0.95rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 0.15s, background-color 0.15s;
+}
+.enhanced-back-link:hover {
+    color: var(--foreground-color-primary, var(--primary-foreground-color, #fff));
+    background: var(--surface-background-color, var(--overlay-color, rgba(255, 255, 255, 0.08)));
+}
+.enhanced-back-icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+}
+[class*="settings-content-"]:not(:has(> nav)) .enhanced-back-link {
+    display: inline-flex;
+}
 
 #enhanced[data-show="themes"] > .enhanced-category:not([data-category="themes"]),
 #enhanced[data-show="plugins"] > .enhanced-category:not([data-category="plugins"]),
 #enhanced[data-show="marketplace"] > .enhanced-category:not([data-category="marketplace"]),
 #enhanced[data-show="player"] > .enhanced-category:not([data-category="player"]),
+#enhanced[data-show="controller"] > .enhanced-category:not([data-category="controller"]),
 #enhanced[data-show="general"] > .enhanced-category:not([data-category="general"]),
 #enhanced[data-show="server"] > .enhanced-category:not([data-category="server"]),
 #enhanced[data-show="preferences"] > .enhanced-category:not([data-category="preferences"]),
@@ -271,5 +300,68 @@ export const SETTINGS_STYLES = `
     width: 100% !important;
     flex: 1 1 100% !important;
     box-sizing: border-box;
+}
+#enhanced .enhanced-button:focus-visible,
+#enhanced .enhanced-link:focus-visible,
+#enhanced .enhanced-icon-button:focus-visible,
+#enhanced .enhanced-shader-card:focus-visible,
+#enhanced .modActionBtn:focus-visible,
+#enhanced .marketplace-repo-btn:focus-visible,
+#enhanced .toggle-container-lZfHP:focus-visible,
+#enhanced .button-container-zVLH6:focus-visible,
+#enhanced select:focus-visible,
+#enhanced input:focus-visible {
+    outline: 2px solid var(--accent-color, var(--primary-accent-color, #7b5bf5)) !important;
+    outline-offset: 2px !important;
+}
+#enhanced .marketplace-item-card:focus-within,
+#enhanced .enhanced-option:focus-within {
+    border-color: var(--accent-color, var(--primary-accent-color, #7b5bf5)) !important;
+}
+.enhanced-search-result {
+    position: relative;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 4.25rem;
+    padding: 0.75rem 1.25rem;
+    color: var(--foreground-color-primary, var(--primary-foreground-color, #fff));
+    text-decoration: none;
+    box-sizing: border-box;
+    cursor: pointer;
+    border-radius: 0.75rem;
+    transition: background-color 0.15s;
+}
+.enhanced-search-result:hover,
+.enhanced-search-result:focus-visible {
+    background-color: var(--surface-background-color, rgba(255, 255, 255, 0.08));
+}
+.enhanced-search-result-text {
+    flex: 1;
+    min-width: 0;
+}
+.enhanced-search-result-label {
+    line-height: 1.4;
+}
+.enhanced-search-result-crumb {
+    margin-top: 0.1rem;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    opacity: 0.6;
+}
+.enhanced-search-result-chevron {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    opacity: 0.6;
+}
+@keyframes enhancedSearchHitPulse {
+    0% { box-shadow: 0 0 0 2px var(--accent-color, var(--primary-accent-color, #7b5bf5)); background-color: rgba(123, 91, 245, 0.22); }
+    100% { box-shadow: 0 0 0 0 transparent; }
+}
+.enhanced-search-hit {
+    animation: enhancedSearchHitPulse 1.8s ease-out;
 }
 `;

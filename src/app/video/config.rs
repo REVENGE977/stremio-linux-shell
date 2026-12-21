@@ -1,6 +1,7 @@
 pub const FLOAT_PROPERTIES: &[&str] = &[
     "time-pos",
     "duration",
+    "file-size",
     "volume",
     "speed",
     "sub-pos",
@@ -11,6 +12,7 @@ pub const FLOAT_PROPERTIES: &[&str] = &[
     "cache-buffering-state",
     "demuxer-cache-time",
     "panscan",
+    "display-fps-override",
 ];
 
 pub const BOOL_PROPERTIES: &[&str] = &[
@@ -26,6 +28,7 @@ pub const BOOL_PROPERTIES: &[&str] = &[
     "keepaspect",
     "secondary-sub-visibility",
     "sub-bold",
+    "interpolation",
 ];
 
 pub const INT_PROPERTIES: &[&str] = &["sid", "aid", "vid", "secondary-sid"];
@@ -50,6 +53,10 @@ pub const STRING_PROPERTIES: &[&str] = &[
     "secondary-sub-ass-override",
     "sub-text",
     "secondary-sub-text",
+    "video-aspect-override",
+    "video-aspect-mode",
+    "video-sync",
+    "tscale",
 ];
 
 pub const JSON_STRING_PROPERTIES: &[&str] = &[

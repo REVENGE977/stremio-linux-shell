@@ -12,7 +12,12 @@ use crate::{
     app::{
         config::URI_SCHEME,
         discord::Discord,
-        enhanced::EnhancedManager,
+        enhanced::{
+            EnhancedManager,
+            external_player::{ExternalPlayerEvent, ExternalPlayerManager},
+            subtitle_proxy::SubtitleProxy,
+        },
+        gamepad::{GamepadManager, HostControllerEvent},
         ipc::{
             self,
             event::{IpcEvent, IpcEventDiscord, IpcEventMpv},
@@ -48,6 +53,9 @@ pub struct Application {
     enhanced: RefCell<Option<Rc<RefCell<EnhancedManager>>>>,
     server: RefCell<Option<Rc<RefCell<crate::server::Server>>>>,
     thumbnail_tx: RefCell<Option<flume::Sender<ThumbnailCmd>>>,
+    subtitle_proxy: RefCell<Option<SubtitleProxy>>,
+    external_player: RefCell<Option<Rc<ExternalPlayerManager>>>,
+    gamepad: RefCell<Option<Rc<GamepadManager>>>,
     pub system_theme_provider: RefCell<Option<gtk::CssProvider>>,
     pub app_settings: RefCell<Option<gtk::gio::Settings>>,
 }
@@ -70,7 +78,25 @@ struct EnhancedActionContext<'a> {
     thumbnail_tx: &'a flume::Sender<ThumbnailCmd>,
     active_stream_url: &'a Rc<RefCell<Option<String>>>,
     discord: &'a Rc<Discord>,
+    subtitle_proxy: &'a SubtitleProxy,
+    external_player: &'a Rc<ExternalPlayerManager>,
+    gamepad: &'a Rc<GamepadManager>,
     dev_mode: bool,
+}
+
+fn push_enhanced_ui_data(
+    webview: &WebView,
+    mgr: &EnhancedManager,
+    server: &Option<Rc<RefCell<crate::server::Server>>>,
+    subtitle_proxy: &SubtitleProxy,
+) {
+    let running = is_server_running(server);
+    let data = mgr.ui_data(running, subtitle_proxy.base_url());
+    if let Ok(json) = serde_json::to_string(&data) {
+        let script =
+            format!("window.__receiveEnhancedData && window.__receiveEnhancedData({json});");
+        webview.evaluate_javascript(&script);
+    }
 }
 
 fn handle_enhanced_action(
@@ -87,20 +113,16 @@ fn handle_enhanced_action(
         thumbnail_tx,
         active_stream_url,
         discord,
+        subtitle_proxy,
+        external_player,
+        gamepad,
         dev_mode,
     } = ctx;
     match action {
         crate::app::enhanced::EnhancedAction::GetData => {
             let mut mgr = enhanced.borrow_mut();
             mgr.reload();
-            let running = is_server_running(server);
-            let data = mgr.ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::OpenThemesFolder => {
             enhanced.borrow().open_themes_folder();
@@ -166,14 +188,7 @@ fn handle_enhanced_action(
         crate::app::enhanced::EnhancedAction::TogglePlugin { file_name, enabled } => {
             info!("Toggling plugin {file_name}: {enabled}");
             enhanced.borrow_mut().toggle_plugin(&file_name, enabled);
-            let running = is_server_running(server);
-            let data = enhanced.borrow().ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &enhanced.borrow(), server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::ApplyTheme { file_name } => {
             info!("Applying theme: {file_name}");
@@ -184,14 +199,7 @@ fn handle_enhanced_action(
             };
             let css = enhanced.borrow_mut().set_active_theme(new_theme);
             webview.set_theme_css(css.as_deref());
-            let running = is_server_running(server);
-            let data = enhanced.borrow().ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &enhanced.borrow(), server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::Log { level, message } => match level.as_str() {
             "error" => error!("{message}"),
@@ -285,14 +293,7 @@ fn handle_enhanced_action(
             if let Err(e) = mgr.install_mod(&mod_type, &file_name, &content) {
                 error!("Failed to install mod {file_name}: {e}");
             }
-            let running = is_server_running(server);
-            let data = mgr.ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::DeleteMod {
             mod_type,
@@ -305,14 +306,7 @@ fn handle_enhanced_action(
             }
             let css = mgr.active_theme().map(|t| t.content.clone());
             webview.set_theme_css(css.as_deref());
-            let running = is_server_running(server);
-            let data = mgr.ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::DownloadFfmpeg { id } => {
             let webview = webview.clone();
@@ -359,40 +353,19 @@ fn handle_enhanced_action(
             if enabled && let Some(url) = active_stream_url.borrow().clone() {
                 let _ = thumbnail_tx.send(ThumbnailCmd::SetSource(Some(url)));
             }
-            let running = is_server_running(server);
-            let data = mgr.ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::SetThumbnailPrecache { enabled } => {
             let mut mgr = enhanced.borrow_mut();
             mgr.set_thumbnail_precache(enabled);
             let _ = thumbnail_tx.send(ThumbnailCmd::SetPrecache(enabled));
-            let running = is_server_running(server);
-            let data = mgr.ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::SetThumbnailPreviewSize { size } => {
             let mut mgr = enhanced.borrow_mut();
             mgr.set_thumbnail_preview_size(size);
             let _ = thumbnail_tx.send(ThumbnailCmd::SetPreviewSize(size));
-            let running = is_server_running(server);
-            let data = mgr.ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::SetDiscordRpc { enabled } => {
             let mut mgr = enhanced.borrow_mut();
@@ -406,14 +379,7 @@ fn handle_enhanced_action(
             } else {
                 discord.connect();
             }
-            let running = is_server_running(server);
-            let data = mgr.ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::ExportSettings {
             id,
@@ -466,6 +432,7 @@ fn handle_enhanced_action(
             let thumbnail_tx = thumbnail_tx.clone();
             let active_stream_url = active_stream_url.clone();
             let discord = discord.clone();
+            let subtitle_proxy = subtitle_proxy.clone();
             spawn_local!(async move {
                 let payload = match choose_file.await {
                     Some(path) => match std::fs::read_to_string(&path) {
@@ -475,19 +442,15 @@ fn handle_enhanced_action(
                                 Ok(plugin_settings) => {
                                     let css = mgr.active_theme().map(|t| t.content.clone());
                                     webview.set_theme_css(css.as_deref());
-                                    let running = is_server_running(&server);
-                                    let data = mgr.ui_data(running);
-                                    if let Ok(json) = serde_json::to_string(&data) {
-                                        let script = format!(
-                                            "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                                        );
-                                        webview.evaluate_javascript(&script);
-                                    }
+                                    push_enhanced_ui_data(&webview, &mgr, &server, &subtitle_proxy);
 
                                     let thumb_enabled = mgr.settings.thumbnail_preview;
                                     let thumb_precache = mgr.settings.thumbnail_precache;
                                     let thumb_size = mgr.settings.thumbnail_preview_size;
                                     let discord_enabled = mgr.settings.discord_rpc;
+                                    let frame_interp = mgr.settings.frame_interpolation;
+                                    let aspect_ratio = mgr.settings.aspect_ratio.clone();
+                                    let sub_scale = mgr.settings.sub_scale;
                                     let shader_paths = if mgr.settings.shader_preset != "off" {
                                         crate::app::enhanced::shaders::resolve_preset_paths(
                                             &mgr.shaders_dir,
@@ -499,6 +462,9 @@ fn handle_enhanced_action(
                                     drop(mgr);
 
                                     video.set_glsl_shaders(&shader_paths);
+                                    video.set_frame_interpolation(frame_interp);
+                                    video.set_aspect_ratio(&aspect_ratio);
+                                    video.set_sub_scale_override(sub_scale, true);
                                     let _ =
                                         thumbnail_tx.send(ThumbnailCmd::SetPreviewSize(thumb_size));
                                     let _ = thumbnail_tx
@@ -562,6 +528,11 @@ fn handle_enhanced_action(
                         settings.set_boolean("remember-window-state", v).ok();
                     }
                 }
+                "closeToTray" => {
+                    if let Some(v) = value.as_bool() {
+                        settings.set_boolean("close-to-tray", v).ok();
+                    }
+                }
                 "noWindowDecorations" => {
                     if let Some(v) = value.as_bool() {
                         settings.set_boolean("no-window-decorations", v).ok();
@@ -591,34 +562,21 @@ fn handle_enhanced_action(
                     warn!("Unknown shell preference key: {other}");
                 }
             }
-            let running = is_server_running(server);
-            let data = enhanced.borrow().ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
-            }
+            push_enhanced_ui_data(webview, &enhanced.borrow(), server, subtitle_proxy);
         }
         crate::app::enhanced::EnhancedAction::BrowseMpvConfigFile => {
             let choose_file = window.choose_mpv_config_file();
             let webview = webview.clone();
             let enhanced = enhanced.clone();
             let server = server.clone();
+            let subtitle_proxy = subtitle_proxy.clone();
             spawn_local!(async move {
                 if let Some(path) = choose_file.await {
                     let value = path.to_string_lossy().to_string();
                     let settings = gtk::gio::Settings::new(crate::app::config::APP_ID);
                     settings.set_string("mpv-config-location", &value).ok();
 
-                    let running = is_server_running(&server);
-                    let data = enhanced.borrow().ui_data(running);
-                    if let Ok(json) = serde_json::to_string(&data) {
-                        let script = format!(
-                            "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                        );
-                        webview.evaluate_javascript(&script);
-                    }
+                    push_enhanced_ui_data(&webview, &enhanced.borrow(), &server, &subtitle_proxy);
                 }
             });
         }
@@ -646,18 +604,13 @@ fn handle_enhanced_action(
                     "window.__receiveShaderPresetResult && window.__receiveShaderPresetResult({id_json}, true, {preset_json}, null);"
                 ));
 
-                let running = is_server_running(server);
-                let data = enhanced.borrow().ui_data(running);
-                if let Ok(json) = serde_json::to_string(&data) {
-                    webview.evaluate_javascript(&format!(
-                        "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                    ));
-                }
+                push_enhanced_ui_data(webview, &enhanced.borrow(), server, subtitle_proxy);
             } else {
                 let webview = webview.clone();
                 let video = video.clone();
                 let enhanced = enhanced.clone();
                 let server = server.clone();
+                let subtitle_proxy = subtitle_proxy.clone();
                 spawn_local!(async move {
                     let preset_dl = preset.clone();
                     let shaders_dir_dl = shaders_dir.clone();
@@ -682,13 +635,12 @@ fn handle_enhanced_action(
                                 "window.__receiveShaderPresetResult && window.__receiveShaderPresetResult({id_json}, true, {preset_json}, null);"
                             ));
 
-                            let running = is_server_running(&server);
-                            let data = enhanced.borrow().ui_data(running);
-                            if let Ok(json) = serde_json::to_string(&data) {
-                                webview.evaluate_javascript(&format!(
-                                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                                ));
-                            }
+                            push_enhanced_ui_data(
+                                &webview,
+                                &enhanced.borrow(),
+                                &server,
+                                &subtitle_proxy,
+                            );
                         }
                         Err(err) => {
                             error!("[Shaders] Failed to apply preset {preset}: {err}");
@@ -722,14 +674,112 @@ fn handle_enhanced_action(
         crate::app::enhanced::EnhancedAction::SetChapterMarkers { enabled } => {
             let mut mgr = enhanced.borrow_mut();
             mgr.set_chapter_markers(enabled);
-            let running = is_server_running(server);
-            let data = mgr.ui_data(running);
-            if let Ok(json) = serde_json::to_string(&data) {
-                let script = format!(
-                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
-                );
-                webview.evaluate_javascript(&script);
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
+        }
+        crate::app::enhanced::EnhancedAction::SetFrameInterpolation { enabled } => {
+            let mut mgr = enhanced.borrow_mut();
+            mgr.set_frame_interpolation(enabled);
+            video.set_frame_interpolation(enabled);
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
+        }
+        crate::app::enhanced::EnhancedAction::SetAspectRatio { ratio } => {
+            let mut mgr = enhanced.borrow_mut();
+            let clean = mgr.set_aspect_ratio(&ratio);
+            video.set_aspect_ratio(&clean);
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
+        }
+        crate::app::enhanced::EnhancedAction::SetSubScale { scale } => {
+            let mut mgr = enhanced.borrow_mut();
+            let clean = mgr.set_sub_scale(scale);
+            video.set_sub_scale_override(clean, true);
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
+        }
+        crate::app::enhanced::EnhancedAction::SetSubSizeStep { step } => {
+            let mut mgr = enhanced.borrow_mut();
+            mgr.set_sub_size_step(step);
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
+        }
+        crate::app::enhanced::EnhancedAction::SetExternalPlayer { player } => {
+            let mut mgr = enhanced.borrow_mut();
+            mgr.set_external_player(&player);
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
+        }
+        crate::app::enhanced::EnhancedAction::SetExternalPlayerPath { player, path } => {
+            let mut mgr = enhanced.borrow_mut();
+            mgr.set_external_player_path(&player, &path);
+            push_enhanced_ui_data(webview, &mgr, server, subtitle_proxy);
+        }
+        crate::app::enhanced::EnhancedAction::GetExternalPlayerPaths { id } => {
+            let paths = crate::app::enhanced::external_player::find_player_paths();
+            if let (Ok(id_json), Ok(paths_json)) =
+                (serde_json::to_string(&id), serde_json::to_string(&paths))
+            {
+                webview.evaluate_javascript(&format!(
+                    "window.__receiveExternalPlayerPaths && window.__receiveExternalPlayerPaths({id_json}, {paths_json});"
+                ));
             }
+        }
+        crate::app::enhanced::EnhancedAction::LaunchExternalPlayer {
+            id,
+            player,
+            stream_url,
+            custom_path,
+            subtitles,
+            start_time,
+        } => {
+            let payload = match external_player.launch(
+                &player,
+                &stream_url,
+                custom_path.as_deref(),
+                &subtitles,
+                start_time,
+            ) {
+                Ok(()) => serde_json::json!({ "success": true }),
+                Err(err) => serde_json::json!({ "success": false, "error": err }),
+            };
+            if let (Ok(id_json), Ok(payload_json)) =
+                (serde_json::to_string(&id), serde_json::to_string(&payload))
+            {
+                webview.evaluate_javascript(&format!(
+                    "window.__receiveExternalPlayerLaunch && window.__receiveExternalPlayerLaunch({id_json}, {payload_json});"
+                ));
+            }
+        }
+        crate::app::enhanced::EnhancedAction::SetControllerEnabled { id, enabled } => {
+            gamepad.set_enabled(enabled);
+            if let Ok(id_json) = serde_json::to_string(&id) {
+                webview.evaluate_javascript(&format!(
+                    "window.__receiveControllerSetEnabled && window.__receiveControllerSetEnabled({id_json}, {{\"ok\":true}});"
+                ));
+            }
+        }
+        crate::app::enhanced::EnhancedAction::GetConnectedControllers { id } => {
+            let list = gamepad.get_connected();
+            if let (Ok(id_json), Ok(list_json)) =
+                (serde_json::to_string(&id), serde_json::to_string(&list))
+            {
+                webview.evaluate_javascript(&format!(
+                    "window.__receiveConnectedControllers && window.__receiveConnectedControllers({id_json}, {list_json});"
+                ));
+            }
+        }
+        crate::app::enhanced::EnhancedAction::ToggleFullscreen => {
+            let next = !window.is_fullscreen();
+            window.set_fullscreen(next);
+            let message = ipc::create_response(IpcEvent::Fullscreen(next));
+            webview.send(&message);
+        }
+        crate::app::enhanced::EnhancedAction::SetDiscordActivity {
+            details,
+            state,
+            image,
+        } => {
+            if enhanced.borrow().settings.discord_rpc {
+                discord.set_activity(details, state, image);
+            }
+        }
+        crate::app::enhanced::EnhancedAction::ClearDiscordActivity => {
+            discord.clear_activity();
         }
         crate::app::enhanced::EnhancedAction::SelfUpdateAppImage {
             id,
@@ -804,7 +854,13 @@ impl Application {
             let mut mgr = enhanced_rc.borrow_mut();
             mgr.reload();
             let running = is_server_running(&self.server.borrow());
-            let initial_data = serde_json::to_string(&mgr.ui_data(running)).unwrap_or_default();
+            let proxy_url = self
+                .subtitle_proxy
+                .borrow()
+                .as_ref()
+                .and_then(|p| p.base_url());
+            let initial_data =
+                serde_json::to_string(&mgr.ui_data(running, proxy_url)).unwrap_or_default();
             let init_script = format!("window.__INITIAL_ENHANCED_DATA__ = {initial_data};\n");
             webview.set_initial_data_script(&init_script);
             let theme_css = mgr.active_theme().map(|t| t.content.clone());
@@ -860,6 +916,11 @@ impl ApplicationImpl for Application {
         let dev_mode = self.dev_mode.get();
 
         let server_running = is_server_running(&self.server.borrow());
+        let subtitle_proxy = SubtitleProxy::start();
+        let (ext_tx, ext_rx) = flume::unbounded::<ExternalPlayerEvent>();
+        let external_player = Rc::new(ExternalPlayerManager::new(ext_tx));
+        let (ctrl_tx, ctrl_rx) = flume::unbounded::<HostControllerEvent>();
+        let gamepad = Rc::new(GamepadManager::new(ctrl_tx));
 
         // Load plugins and themes from ~/.config/stremio-enhanced/
         let enhanced = Rc::new(RefCell::new(EnhancedManager::new()));
@@ -875,14 +936,27 @@ impl ApplicationImpl for Application {
                     video.set_glsl_shaders(&paths);
                 }
             }
+            if mgr.settings.frame_interpolation {
+                video.set_frame_interpolation(true);
+            }
+            if mgr.settings.aspect_ratio != "default" {
+                video.set_aspect_ratio(&mgr.settings.aspect_ratio);
+            }
+            if mgr.settings.sub_scale.is_some() {
+                video.set_sub_scale_override(mgr.settings.sub_scale, false);
+            }
         }
 
         let webview = WebView::default();
         webview.inject_script(PRELOAD_SCRIPT);
 
         // Inject initial enhanced data so the active theme and plugins are known immediately
-        let initial_data =
-            serde_json::to_string(&enhanced.borrow().ui_data(server_running)).unwrap_or_default();
+        let initial_data = serde_json::to_string(
+            &enhanced
+                .borrow()
+                .ui_data(server_running, subtitle_proxy.base_url()),
+        )
+        .unwrap_or_default();
         let init_script = format!("window.__INITIAL_ENHANCED_DATA__ = {initial_data};\n");
         webview.set_initial_data_script(&init_script);
 
@@ -968,6 +1042,47 @@ impl ApplicationImpl for Application {
             }
         ));
 
+        spawn_local!(clone!(
+            #[weak]
+            webview,
+            async move {
+                while let Ok(evt) = ext_rx.recv_async().await {
+                    if let Ok(json) = serde_json::to_string(&evt) {
+                        webview.evaluate_javascript(&format!(
+                            "window.__receiveExternalPlayerEvent && window.__receiveExternalPlayerEvent({json});"
+                        ));
+                    }
+                }
+            }
+        ));
+
+        let is_gamescope = crate::app::gamepad::is_gamescope_session();
+        spawn_local!(clone!(
+            #[weak]
+            webview,
+            #[weak]
+            window,
+            async move {
+                while let Ok(mut evt) = ctrl_rx.recv_async().await {
+                    if let HostControllerEvent::State {
+                        ref mut focused, ..
+                    } = evt
+                    {
+                        *focused = if is_gamescope {
+                            window.is_visible()
+                        } else {
+                            window.is_active()
+                        };
+                    }
+                    if let Ok(json) = serde_json::to_string(&evt) {
+                        webview.evaluate_javascript(&format!(
+                            "window.__receiveControllerEvent && window.__receiveControllerEvent({json});"
+                        ));
+                    }
+                }
+            }
+        ));
+
         video.connect_playback_started(clone!(
             #[weak]
             mpris,
@@ -1027,10 +1142,27 @@ impl ApplicationImpl for Application {
             }
         ));
 
+        let subtitle_proxy_for_prop = subtitle_proxy.clone();
         video.connect_mpv_property_change(clone!(
             #[weak]
             webview,
-            move |name, value| {
+            move |name, mut value| {
+                if name == "track-list"
+                    && let Some(arr) = value.as_array_mut()
+                {
+                    for track in arr.iter_mut() {
+                        if let Some(obj) = track.as_object_mut()
+                            && let Some(ext_url) =
+                                obj.get("external-filename").and_then(|v| v.as_str())
+                        {
+                            let unwrapped = subtitle_proxy_for_prop.unwrap_url(ext_url);
+                            obj.insert(
+                                "external-filename".to_string(),
+                                serde_json::Value::String(unwrapped),
+                            );
+                        }
+                    }
+                }
                 let message = ipc::create_response(IpcEvent::Mpv(IpcEventMpv::Change((
                     name.to_string(),
                     value,
@@ -1047,6 +1179,12 @@ impl ApplicationImpl for Application {
         let active_stream_url_for_ipc = active_stream_url.clone();
         let discord_for_ipc = discord.clone();
         let discord_for_enhanced_ipc = discord.clone();
+        let subtitle_proxy_for_ipc = subtitle_proxy.clone();
+        let subtitle_proxy_for_enhanced_ipc = subtitle_proxy.clone();
+        let external_player_for_ipc = external_player.clone();
+        let external_player_for_enhanced_ipc = external_player.clone();
+        let gamepad_for_ipc = gamepad.clone();
+        let gamepad_for_enhanced_ipc = gamepad.clone();
         let dev_mode_for_ipc = dev_mode;
         webview.connect_ipc(clone!(
             #[weak]
@@ -1072,6 +1210,9 @@ impl ApplicationImpl for Application {
                             thumbnail_tx: &thumbnail_tx_for_ipc,
                             active_stream_url: &active_stream_url_for_ipc,
                             discord: &discord_for_ipc,
+                            subtitle_proxy: &subtitle_proxy_for_ipc,
+                            external_player: &external_player_for_ipc,
+                            gamepad: &gamepad_for_ipc,
                             dev_mode: dev_mode_for_ipc,
                         },
                         action,
@@ -1085,6 +1226,10 @@ impl ApplicationImpl for Application {
                             webview.send(&message);
                         }
                         IpcEvent::Ready => {
+                            let fs_msg =
+                                ipc::create_response(IpcEvent::Fullscreen(window.is_fullscreen()));
+                            webview.send(&fs_msg);
+
                             if let Some(ref uri) = *deeplink.borrow() {
                                 let message =
                                     ipc::create_response(IpcEvent::OpenMedia(uri.to_string()));
@@ -1142,7 +1287,7 @@ impl ApplicationImpl for Application {
                         },
                         IpcEvent::Mpv(event) => match event {
                             IpcEventMpv::Observe(name) => video.observe_mpv_property(name),
-                            IpcEventMpv::Command((name, args)) => {
+                            IpcEventMpv::Command((name, mut args)) => {
                                 match name.as_str() {
                                     "loadfile" => {
                                         if let Some(url) = args.first() {
@@ -1156,6 +1301,11 @@ impl ApplicationImpl for Application {
                                         *active_stream_url_for_ipc.borrow_mut() = None;
                                         let _ = thumbnail_tx_for_ipc
                                             .send(ThumbnailCmd::SetSource(None));
+                                    }
+                                    "sub-add" => {
+                                        if let Some(url) = args.first_mut() {
+                                            *url = subtitle_proxy_for_ipc.wrap_url(url);
+                                        }
                                     }
                                     _ => {}
                                 }
@@ -1212,6 +1362,9 @@ impl ApplicationImpl for Application {
                                 thumbnail_tx: &thumbnail_tx_ref,
                                 active_stream_url: &active_stream_url_ref,
                                 discord: &discord_for_enhanced_ipc,
+                                subtitle_proxy: &subtitle_proxy_for_enhanced_ipc,
+                                external_player: &external_player_for_enhanced_ipc,
+                                gamepad: &gamepad_for_enhanced_ipc,
                                 dev_mode: dev_mode_flag,
                             },
                             action,
@@ -1251,6 +1404,18 @@ impl ApplicationImpl for Application {
                 webview.send(&message);
 
                 tray.update(state);
+            }
+        ));
+
+        window.connect_fullscreen(clone!(
+            #[weak]
+            webview,
+            #[weak]
+            video,
+            move |is_fullscreen| {
+                video.sync_display_refresh_rate();
+                let message = ipc::create_response(IpcEvent::Fullscreen(is_fullscreen));
+                webview.send(&message);
             }
         ));
         tray.connect_show(clone!(
@@ -1304,6 +1469,9 @@ impl ApplicationImpl for Application {
         *self.webview.borrow_mut() = Some(webview);
         *self.enhanced.borrow_mut() = Some(enhanced.clone());
         *self.thumbnail_tx.borrow_mut() = Some(thumbnail_tx);
+        *self.subtitle_proxy.borrow_mut() = Some(subtitle_proxy);
+        *self.external_player.borrow_mut() = Some(external_player);
+        *self.gamepad.borrow_mut() = Some(gamepad);
     }
 
     fn open(&self, files: &[gtk::gio::File], hint: &str) {
@@ -1326,6 +1494,14 @@ impl ApplicationImpl for Application {
     }
 
     fn shutdown(&self) {
+        if let Some(gp) = self.gamepad.borrow_mut().take() {
+            gp.set_enabled(false);
+        }
+
+        if let Some(ext) = self.external_player.borrow_mut().take() {
+            ext.kill_active();
+        }
+
         if let Some(tx) = self.thumbnail_tx.borrow_mut().take() {
             let _ = tx.send(ThumbnailCmd::SetEnabled(false));
         }

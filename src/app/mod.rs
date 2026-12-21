@@ -3,6 +3,7 @@ mod dialogs;
 mod discord;
 pub mod enhanced;
 mod ext;
+mod gamepad;
 mod imp;
 mod ipc;
 mod mpris;

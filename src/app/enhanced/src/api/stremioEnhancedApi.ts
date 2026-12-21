@@ -249,7 +249,43 @@ export function setupEnhancedApi(): void {
         reloadToLocalStreamingServer: function () {
             reloadToLocalStreamingServer();
         },
-        applyTheme: function (fileName: string) {
+        applyTheme: async function (fileName: string) {
+            if (fileName && fileName !== 'Default') {
+                const targetName = fileName.toLowerCase();
+                const themesList = (currentEnhancedData.themes && currentEnhancedData.themes.length > 0)
+                    ? currentEnhancedData.themes
+                    : (((window as any).__INITIAL_ENHANCED_DATA__?.themes) || []);
+                const foundTheme = themesList.find((t: any) => (t.fileName || '').toLowerCase() === targetName);
+                const reqs: string[] = Array.isArray(foundTheme?.requirements) ? foundTheme.requirements : [];
+
+                if (reqs.length > 0) {
+                    const enabledSet = new Set<string>();
+                    (currentEnhancedData.plugins || []).forEach(p => {
+                        if (p.enabled) {
+                            enabledSet.add(p.fileName.toLowerCase());
+                            const base = p.fileName.replace(/\.plugin\.js$/i, '').replace(/\.js$/i, '').toLowerCase();
+                            if (base) enabledSet.add(base);
+                        }
+                    });
+                    const missing = reqs.filter(req => {
+                        const lower = req.toLowerCase();
+                        const base = lower.replace(/\.plugin\.js$/i, '').replace(/\.js$/i, '');
+                        return !enabledSet.has(lower) && !enabledSet.has(base);
+                    });
+
+                    if (missing.length > 0) {
+                        const formattedList = missing.map(p => `• ${p}`).join('\n');
+                        await modalManager.showAlert(
+                            'warning',
+                            'Missing Required Plugins',
+                            `The theme "${foundTheme?.name || fileName}" requires the following plugins to be installed and enabled first:\n\n${formattedList}`,
+                            ['OK']
+                        );
+                        return;
+                    }
+                }
+            }
+
             applyThemeUI(fileName);
             postEnhancedMessage('applyTheme', { fileName: fileName });
         },

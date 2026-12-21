@@ -18,6 +18,8 @@ pub struct PreferencesDialog {
     #[template_child]
     remember_window_state: TemplateChild<adw::SwitchRow>,
     #[template_child]
+    close_to_tray: TemplateChild<adw::SwitchRow>,
+    #[template_child]
     native_titlebar: TemplateChild<adw::SwitchRow>,
     #[template_child]
     kde_theme: TemplateChild<adw::SwitchRow>,
@@ -36,6 +38,13 @@ impl PreferencesDialog {
         let settings = Settings::new(APP_ID);
         let active = self.remember_window_state.is_active();
         settings.set_boolean("remember-window-state", active).ok();
+    }
+
+    #[template_callback]
+    fn on_close_to_tray_changed(&self) {
+        let settings = Settings::new(APP_ID);
+        let active = self.close_to_tray.is_active();
+        settings.set_boolean("close-to-tray", active).ok();
     }
 
     #[template_callback]
@@ -135,6 +144,9 @@ impl ObjectImpl for PreferencesDialog {
 
         let remember_window_state = settings.boolean("remember-window-state");
         self.remember_window_state.set_active(remember_window_state);
+
+        let close_to_tray = settings.boolean("close-to-tray");
+        self.close_to_tray.set_active(close_to_tray);
 
         let native_titlebar = settings.boolean("native-titlebar");
         self.native_titlebar.set_active(native_titlebar);

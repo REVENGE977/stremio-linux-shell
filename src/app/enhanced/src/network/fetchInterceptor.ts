@@ -1,6 +1,33 @@
 import { postEnhancedMessage } from '../utils/dom';
+import { EnhancedData } from '../types';
 
 const pendingHttpRequests = new Map<string, (res: { status: number; bodyText: string }) => void>();
+let subtitleProxyBaseUrl: string | null = null;
+
+export function updateSubtitleProxyUrl(data: EnhancedData): void {
+    if (typeof data.subtitleProxyUrl === 'string' && data.subtitleProxyUrl.trim()) {
+        subtitleProxyBaseUrl = data.subtitleProxyUrl.trim();
+    }
+}
+
+function isSubtitleRequestUrl(rawUrl: string): boolean {
+    try {
+        const parsed = new URL(rawUrl);
+        const host = parsed.hostname.toLowerCase();
+        if ((host === '127.0.0.1' || host === 'localhost') && parsed.port === '11470' && parsed.pathname === '/subtitles.vtt') {
+            return true;
+        }
+        return /^subs\d*\.strem\.io$/i.test(host);
+    } catch {
+        return false;
+    }
+}
+
+function maybeWrapSubtitleUrl(rawUrl: string): string {
+    if (!subtitleProxyBaseUrl || !isSubtitleRequestUrl(rawUrl)) return rawUrl;
+    if (rawUrl.startsWith(subtitleProxyBaseUrl)) return rawUrl;
+    return `${subtitleProxyBaseUrl}?url=${encodeURIComponent(rawUrl)}`;
+}
 
 export function setupFetchInterceptor(): void {
     (window as any).__receiveHttpResponse = function (id: string, status: number, bodyText: string) {
@@ -60,8 +87,18 @@ export function setupFetchInterceptor(): void {
         const isGet = !init || !init.method || init.method.toUpperCase() === 'GET';
         const isHttp = url && (url.startsWith('http://') || url.startsWith('https://'));
 
+        // Route OpenSubtitles/subs*.strem.io and local /subtitles.vtt requests through the
+        // local UTF-8 mojibake repair proxy when available.
+        let effectiveResource: RequestInfo | URL = resource;
+        if (isHttp && isGet && typeof url === 'string') {
+            const wrapped = maybeWrapSubtitleUrl(url);
+            if (wrapped !== url) {
+                effectiveResource = typeof resource === 'string' ? wrapped : new Request(wrapped, resource instanceof Request ? resource : undefined);
+            }
+        }
+
         try {
-            const res = await originalFetch(resource, cleanInit);
+            const res = await originalFetch(effectiveResource, cleanInit);
             // If the browser fetch returns an unhandled redirect status (3xx) or 403 on an external GET request,
             // fallback to rustFetch so curl can transparently follow redirects and bypass CORS.
             if (isHttp && isGet && ((res.status >= 300 && res.status < 400) || res.status === 403)) {

@@ -248,6 +248,14 @@ impl Video {
                     widget.set_property("hwdec", hwdec);
                 }
             }
+            "sub-scale" => {
+                if let Some(MpvPropertyValue::Float(v)) = resolve_mpv_set_value("sub-scale", &value)
+                {
+                    widget.handle_shell_sub_scale(v);
+                } else {
+                    warn!("Failed to set property {name}: Invalid value {value}");
+                }
+            }
             name if is_supported_property(name) => match resolve_mpv_set_value(name, &value) {
                 Some(MpvPropertyValue::Bool(v)) => widget.set_property(name, v),
                 Some(MpvPropertyValue::Int(v)) => widget.set_property(name, v),
@@ -261,6 +269,22 @@ impl Video {
 
     pub fn set_glsl_shaders(&self, paths: &[PathBuf]) {
         self.imp().set_glsl_shaders(paths);
+    }
+
+    pub fn set_frame_interpolation(&self, enabled: bool) {
+        self.imp().set_frame_interpolation(enabled);
+    }
+
+    pub fn set_aspect_ratio(&self, ratio: &str) {
+        self.imp().set_aspect_ratio(ratio);
+    }
+
+    pub fn set_sub_scale_override(&self, scale: Option<f64>, restore_default: bool) {
+        self.imp().set_sub_scale_override(scale, restore_default);
+    }
+
+    pub fn sync_display_refresh_rate(&self) {
+        self.imp().sync_display_refresh_rate();
     }
 
     pub fn get_chapters(&self) -> Vec<ChapterInfo> {

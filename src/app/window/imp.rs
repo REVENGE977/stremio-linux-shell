@@ -297,10 +297,17 @@ impl WindowImpl for Window {
     fn close_request(&self) -> glib::Propagation {
         self.parent_close_request();
 
-        let widget = self.obj();
-        widget.set_visible(false);
-
-        glib::Propagation::Stop
+        let settings = Settings::new(APP_ID);
+        if settings.boolean("close-to-tray") {
+            let widget = self.obj();
+            widget.set_visible(false);
+            glib::Propagation::Stop
+        } else {
+            if let Some(app) = self.obj().application() {
+                app.quit();
+            }
+            glib::Propagation::Proceed
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 import { SETTINGS_STYLES, SETTINGS_STYLE_ID } from './settingsStyles';
+import { settingsSearch } from './settingsSearch';
 import { escapeHtml, waitForElement, postEnhancedMessage } from '../../utils/dom';
-import { THEME_ICON, PLUGIN_ICON, MARKETPLACE_ICON, SERVER_ICON, UPDATE_ICON, PLAYER_ICON, GENERAL_ICON, PREFERENCES_ICON, TWO_COLUMNS_ICON, ONE_COLUMN_ICON, WIDE_LIST_ICON, NARROW_LIST_ICON } from '../../utils/icons';
+import { THEME_ICON, PLUGIN_ICON, MARKETPLACE_ICON, SERVER_ICON, UPDATE_ICON, PLAYER_ICON, CONTROLLER_ICON, GENERAL_ICON, PREFERENCES_ICON, TWO_COLUMNS_ICON, ONE_COLUMN_ICON, WIDE_LIST_ICON, NARROW_LIST_ICON } from '../../utils/icons';
 import { renderThemesList } from '../../themes/themeManager';
 import { renderPluginsList, toggleAllPlugins } from '../../plugins/pluginManager';
 import { renderMarketplaceInline } from '../../marketplace/marketplaceManager';
@@ -14,6 +15,30 @@ import {
     syncThumbnailPreviewSizeSelect
 } from '../../player/thumbnailPreview';
 import { isChapterMarkersEnabled, syncChapterMarkersToggle } from '../../player/chapterMarkers';
+import {
+    ASPECT_RATIO_PRESETS,
+    getAspectRatio,
+    isFrameInterpolationEnabled,
+    setAspectRatio,
+    setFrameInterpolation,
+    syncAspectRatioSelect,
+    syncFrameInterpolationToggle
+} from '../../player/aspectRatio';
+import {
+    SUBTITLE_SIZE_STEP_PRESETS,
+    getSubtitleSizeStep,
+    setSubtitleSizeStepState,
+    syncSubtitleSizeStepSelect
+} from '../../player/subtitleSizeControl';
+import {
+    ExternalPlayerId,
+    getExternalPlayer,
+    getExternalPlayerPath,
+    setExternalPlayer,
+    setExternalPlayerPath,
+    syncExternalPlayerUI
+} from '../../player/externalPlayer';
+import { buildControllerCategoryContent } from '../../controller/controllerSettings';
 import { syncShaderSettingsUI } from '../../player/shaderControls';
 import {
     isDiscordRpcEnabled,
@@ -55,6 +80,7 @@ const SELECTORS = {
     SETTINGS_PANE: '[class*="settings-content-"] > [class*="pane-"]',
     SETTINGS_PAGE_CONTAINER: '[class*="settings-content-"] > [class*="pane-"] > [class*="page-container-"]',
     SETTINGS_PAGE: '[class*="settings-content-"] > [class*="pane-"] > [class*="page-container-"] > [class*="page-"]',
+    SETTINGS_HUB: '[class*="settings-content-"] > [class*="pane-"] > [class*="page-container-"] > [class*="hub-"]',
     SETTINGS_GROUP: '[class*="page-container-"] > [class*="page-"] > section[class*="group-"]',
 } as const;
 
@@ -164,6 +190,7 @@ function createLayoutControls(sectionKey: string): HTMLElement {
 
 let currentShellPreferences: ShellPreferencesUiData = {
     rememberWindowState: true,
+    closeToTray: true,
     noWindowDecorations: false,
     nativeTitlebar: false,
     systemTheme: true,
@@ -174,6 +201,7 @@ let currentShellPreferences: ShellPreferencesUiData = {
 
 type BooleanShellPreferenceKey =
     | 'rememberWindowState'
+    | 'closeToTray'
     | 'noWindowDecorations'
     | 'nativeTitlebar'
     | 'systemTheme'
@@ -189,6 +217,7 @@ export function updateShellPreferencesData(data: EnhancedData): void {
 export function syncShellPreferencesUI(): void {
     const boolKeys: BooleanShellPreferenceKey[] = [
         'rememberWindowState',
+        'closeToTray',
         'nativeTitlebar',
         'systemTheme',
         'kdeTheme',
@@ -231,11 +260,66 @@ interface NavItem {
     id: string;
     label: string;
     icon: string;
+    summary: string;
 }
+
+const ENHANCED_NAV_ITEMS: NavItem[] = [
+    { id: 'themes', label: 'Themes', icon: THEME_ICON, summary: 'Customize the look and feel' },
+    { id: 'plugins', label: 'Plugins', icon: PLUGIN_ICON, summary: 'Manage installed plugins' },
+    { id: 'marketplace', label: 'Marketplace', icon: MARKETPLACE_ICON, summary: 'Browse community themes and plugins' },
+    { id: 'player', label: 'Player', icon: PLAYER_ICON, summary: 'Thumbnails, chapters, shaders, and playback' },
+    { id: 'controller', label: 'Controller', icon: CONTROLLER_ICON, summary: 'Gamepad navigation and bindings' },
+    { id: 'general', label: 'General', icon: GENERAL_ICON, summary: 'Discord RPC, external player, and backup' },
+    { id: 'server', label: 'Streaming Server', icon: SERVER_ICON, summary: 'Manage local streaming server and FFmpeg' },
+    { id: 'preferences', label: 'Preferences', icon: PREFERENCES_ICON, summary: 'Window, tray, theme, and MPV config' },
+    { id: 'updates', label: 'Client Updates', icon: UPDATE_ICON, summary: 'Check for updates and view release notes' },
+];
+
+let navObserver: MutationObserver | null = null;
+let observedSettingsContent: Element | null = null;
+let navAttrObserver: MutationObserver | null = null;
+let observedNavMenu: Element | null = null;
+let cachedSelectedClass: string | null = null;
+let isApplyingRouteState = false;
 
 const classOf = (el: Element | null | undefined): string => el?.getAttribute('class') ?? '';
 
+function syncSelectedClass(el: Element, activeClass: string | null): void {
+    const toRemove: string[] = [];
+    for (const cls of Array.from(el.classList)) {
+        if ((cls === 'selected' || cls.startsWith('selected-')) && cls !== activeClass) {
+            toRemove.push(cls);
+        }
+    }
+    if (toRemove.length > 0) {
+        el.classList.remove(...toRemove);
+    }
+    if (activeClass && !el.classList.contains(activeClass)) {
+        el.classList.add(activeClass);
+    }
+}
+
+function hasAnySelectedMarker(el: Element): boolean {
+    if (el.getAttribute('aria-current') === 'page' || el.getAttribute('aria-selected') === 'true') {
+        return true;
+    }
+    for (const cls of Array.from(el.classList)) {
+        if (cls === 'selected' || cls.startsWith('selected-')) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function selectedClass(): string {
+    for (const item of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} a:not([data-enhanced-item])`))) {
+        const found = Array.from(item.classList).find(c => c.startsWith('selected-'));
+        if (found) {
+            cachedSelectedClass = found;
+            return found;
+        }
+    }
+    if (cachedSelectedClass) return cachedSelectedClass;
     for (const item of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} a`))) {
         const found = Array.from(item.classList).find(c => c.startsWith('selected-'));
         if (found) return found;
@@ -259,25 +343,51 @@ function applyRouteState(): boolean {
     const current = match ? (match[1] || 'themes') : '';
     const selected = selectedClass();
 
-    content.classList.toggle('enhanced-open', !!match);
-    const pane = document.querySelector(SELECTORS.SETTINGS_PANE);
-    if (pane) pane.classList.add('enhanced-settings-pane');
-    const page = document.getElementById('enhanced');
-    if (page) page.setAttribute('data-show', current);
-    syncListLayoutUI(current);
-
-    for (const link of Array.from(document.querySelectorAll('[data-enhanced-item]'))) {
-        link.classList.toggle(selected, link.getAttribute('data-enhanced-item') === current);
-    }
-
-    // Stremio shows its first page for addresses it doesn't know; unhighlight its item.
-    if (match) {
-        for (const link of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} a:not([data-enhanced-item])`))) {
-            link.classList.remove(selected);
+    isApplyingRouteState = true;
+    try {
+        if (content.classList.contains('enhanced-open') !== !!match) {
+            content.classList.toggle('enhanced-open', !!match);
         }
-        if (current === 'marketplace') {
-            renderMarketplaceInline();
+        const pane = document.querySelector(SELECTORS.SETTINGS_PANE);
+        if (pane && !pane.classList.contains('enhanced-settings-pane')) {
+            pane.classList.add('enhanced-settings-pane');
         }
+        const page = document.getElementById('enhanced');
+        if (page && page.getAttribute('data-show') !== current) {
+            page.setAttribute('data-show', current);
+        }
+        syncListLayoutUI(current);
+
+        for (const link of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} [data-enhanced-item]`))) {
+            const isActive = !!match && link.getAttribute('data-enhanced-item') === current;
+            syncSelectedClass(link, isActive ? selected : null);
+            if (isActive) {
+                if (link.getAttribute('aria-current') !== 'page') {
+                    link.setAttribute('aria-current', 'page');
+                }
+            } else if (link.hasAttribute('aria-current')) {
+                link.removeAttribute('aria-current');
+            }
+        }
+
+        // Stremio shows its first page for addresses it doesn't know; unhighlight its item.
+        if (match) {
+            for (const link of Array.from(document.querySelectorAll(`${SELECTORS.NAV_MENU} a:not([data-enhanced-item])`))) {
+                syncSelectedClass(link, null);
+                if (link.getAttribute('aria-current') === 'page') {
+                    link.removeAttribute('aria-current');
+                }
+                if (link.getAttribute('aria-selected') === 'true') {
+                    link.removeAttribute('aria-selected');
+                }
+            }
+            if (current === 'marketplace') {
+                renderMarketplaceInline();
+            }
+        }
+    } finally {
+        navAttrObserver?.takeRecords();
+        isApplyingRouteState = false;
     }
 
     return !!match;
@@ -292,6 +402,8 @@ export function updateRoute(): void {
         });
     }
 }
+
+(window as any).__STREMIO_ENHANCED_UPDATE_SETTINGS_ROUTE__ = updateRoute;
 
 function createCategory(id: string, categoryKey: string, title: string, sampleGroup: Element | null): HTMLElement {
     const category = document.createElement('div');
@@ -333,68 +445,218 @@ function createOptionRow(buttons: HTMLElement[]): HTMLElement {
     return option;
 }
 
-function buildNavGroup(): Promise<void> {
-    return waitForElement(SELECTORS.NAV_GROUP, 10000)
-        .then(() => {
-            if (!location.href.includes('#/settings')) return;
-            if (document.querySelector('[data-enhanced-nav]')) return;
+function injectDesktopNav(): boolean {
+    const nav = document.querySelector(SELECTORS.NAV_MENU);
+    if (!nav || nav.querySelector('[data-enhanced-nav]')) return false;
 
-            const nav = document.querySelector(SELECTORS.NAV_MENU);
-            const groups = Array.from(document.querySelectorAll(SELECTORS.NAV_GROUP));
-            const sampleGroup = groups[0];
-            const sampleItem = sampleGroup?.querySelector('a');
-            if (!nav || !sampleGroup || !sampleItem) return;
+    const groups = Array.from(nav.querySelectorAll(':scope > div[class*="group-"]'));
+    const sampleGroup = groups[0];
+    const sampleItem = sampleGroup?.querySelector('a');
+    if (!sampleGroup || !sampleItem) return false;
 
-            const group = document.createElement('div');
-            group.className = classOf(sampleGroup);
-            group.setAttribute('data-enhanced-nav', '');
+    const group = document.createElement('div');
+    group.className = classOf(sampleGroup);
+    group.setAttribute('data-enhanced-nav', '');
 
-            const label = document.createElement('div');
-            label.className = classOf(sampleGroup.firstElementChild);
-            label.textContent = 'Stremio Enhanced';
-            group.appendChild(label);
+    const label = document.createElement('div');
+    label.className = classOf(sampleGroup.firstElementChild);
+    label.textContent = 'Stremio Enhanced';
+    group.appendChild(label);
 
-            const itemClass = Array.from(sampleItem.classList)
-                .filter(c => !c.startsWith('selected-'))
-                .join(' ');
-            const iconClass = classOf(sampleItem.querySelector('svg'));
-            const labelClass = classOf(sampleItem.querySelector('div'));
+    const itemClass = Array.from(sampleItem.classList)
+        .filter(c => !c.startsWith('selected-'))
+        .join(' ');
+    const iconClass = classOf(sampleItem.querySelector('svg'));
+    const labelClass = classOf(sampleItem.querySelector('div'));
 
-            const items: NavItem[] = [
-                { id: 'themes', label: 'Themes', icon: THEME_ICON },
-                { id: 'plugins', label: 'Plugins', icon: PLUGIN_ICON },
-                { id: 'marketplace', label: 'Marketplace', icon: MARKETPLACE_ICON },
-                { id: 'player', label: 'Player', icon: PLAYER_ICON },
-                { id: 'general', label: 'General', icon: GENERAL_ICON },
-                { id: 'server', label: 'Streaming Server', icon: SERVER_ICON },
-                { id: 'preferences', label: 'Preferences', icon: PREFERENCES_ICON },
-                { id: 'updates', label: 'Client Updates', icon: UPDATE_ICON },
-            ];
+    for (const item of ENHANCED_NAV_ITEMS) {
+        const link = document.createElement('a');
+        link.setAttribute('tabindex', '0');
+        link.className = itemClass;
+        link.href = `${ENHANCED_ROUTE}/${item.id}`;
+        link.setAttribute('data-enhanced-item', item.id);
+        link.innerHTML = item.icon;
 
-            for (const item of items) {
-                const link = document.createElement('a');
-                link.className = itemClass;
-                link.href = `${ENHANCED_ROUTE}/${item.id}`;
-                link.setAttribute('data-enhanced-item', item.id);
-                link.innerHTML = item.icon;
+        const svg = link.querySelector('svg');
+        if (svg) {
+            if (iconClass) svg.setAttribute('class', iconClass);
+            svg.style.removeProperty('width');
+            svg.style.removeProperty('height');
+        }
 
-                const svg = link.querySelector('svg');
-                if (svg) {
-                    if (iconClass) svg.setAttribute('class', iconClass);
-                    svg.style.removeProperty('width');
-                    svg.style.removeProperty('height');
-                }
+        const text = document.createElement('div');
+        text.className = labelClass;
+        text.textContent = item.label;
+        link.appendChild(text);
 
-                const text = document.createElement('div');
-                text.className = labelClass;
-                text.textContent = item.label;
-                link.appendChild(text);
+        group.appendChild(link);
+    }
 
-                group.appendChild(link);
+    nav.insertBefore(group, groups[groups.length - 1]);
+    return true;
+}
+
+function injectHubNav(): boolean {
+    const hub = document.querySelector(SELECTORS.SETTINGS_HUB);
+    if (!hub || hub.querySelector('[data-enhanced-hub-nav]')) return false;
+
+    const labels = Array.from(hub.querySelectorAll(':scope > div[class*="label-"]'));
+    const cards = Array.from(hub.querySelectorAll(':scope > div[class*="card-"]'));
+    const sampleLabel = labels[0];
+    const sampleCard = cards[0];
+    const sampleRow = sampleCard?.querySelector('a');
+    if (!sampleLabel || !sampleCard || !sampleRow) return false;
+
+    const label = document.createElement('div');
+    label.className = classOf(sampleLabel);
+    label.setAttribute('data-enhanced-hub-nav', 'label');
+    label.textContent = 'Stremio Enhanced';
+
+    const card = document.createElement('div');
+    card.className = classOf(sampleCard);
+    card.setAttribute('data-enhanced-hub-nav', 'card');
+
+    const rowClass = Array.from(sampleRow.classList)
+        .filter(c => !c.startsWith('selected-'))
+        .join(' ');
+    const rowSvgs = Array.from(sampleRow.querySelectorAll('svg'));
+    const iconClass = classOf(sampleRow.querySelector('svg[class*="icon-"]') ?? rowSvgs[0]);
+    const textContainer = sampleRow.querySelector('div[class*="text-"]');
+    const textClass = classOf(textContainer);
+    const titleClass = classOf(textContainer?.querySelector('div[class*="title-"]') ?? textContainer?.firstElementChild);
+    const summaryClass = classOf(textContainer?.querySelector('div[class*="summary-"]'));
+    const sampleChevron =
+        sampleRow.querySelector('svg[class*="chevron-"]') ??
+        (rowSvgs.length > 1 ? rowSvgs[rowSvgs.length - 1] : null);
+
+    for (const item of ENHANCED_NAV_ITEMS) {
+        const link = document.createElement('a');
+        link.setAttribute('tabindex', '0');
+        link.setAttribute('title', item.label);
+        link.className = rowClass;
+        link.href = `${ENHANCED_ROUTE}/${item.id}`;
+        link.setAttribute('data-enhanced-item', item.id);
+        link.innerHTML = item.icon;
+
+        const svg = link.querySelector('svg');
+        if (svg) {
+            if (iconClass) svg.setAttribute('class', iconClass);
+            svg.style.removeProperty('width');
+            svg.style.removeProperty('height');
+        }
+
+        const text = document.createElement('div');
+        text.className = textClass;
+        const titleEl = document.createElement('div');
+        titleEl.className = titleClass;
+        titleEl.textContent = item.label;
+        text.appendChild(titleEl);
+        if (item.summary && summaryClass) {
+            const summaryEl = document.createElement('div');
+            summaryEl.className = summaryClass;
+            summaryEl.textContent = item.summary;
+            text.appendChild(summaryEl);
+        }
+        link.appendChild(text);
+
+        if (sampleChevron) {
+            link.appendChild(sampleChevron.cloneNode(true));
+        }
+
+        card.appendChild(link);
+    }
+
+    const insertBeforeEl = labels.length > 0 ? labels[labels.length - 1] : null;
+    if (insertBeforeEl && insertBeforeEl.parentElement === hub) {
+        hub.insertBefore(label, insertBeforeEl);
+        hub.insertBefore(card, insertBeforeEl);
+    } else {
+        hub.appendChild(label);
+        hub.appendChild(card);
+    }
+    return true;
+}
+
+function observeNavMenuSelection(nav: Element | null): void {
+    if (!nav) {
+        navAttrObserver?.disconnect();
+        navAttrObserver = null;
+        observedNavMenu = null;
+        return;
+    }
+    if (observedNavMenu === nav && navAttrObserver) return;
+    navAttrObserver?.disconnect();
+    observedNavMenu = nav;
+    navAttrObserver = new MutationObserver(() => {
+        if (isApplyingRouteState) return;
+        if (!observedNavMenu?.isConnected) {
+            navAttrObserver?.disconnect();
+            navAttrObserver = null;
+            observedNavMenu = null;
+            return;
+        }
+        if (!/^#\/settings\/enhanced(?:\/|$)/.test(location.hash)) return;
+
+        // Only re-sync if Stremio's React actually re-applied a selection marker to a native link.
+        const nativeLinks = observedNavMenu.querySelectorAll('a:not([data-enhanced-item])');
+        let needsSync = false;
+        for (let i = 0; i < nativeLinks.length; i++) {
+            if (hasAnySelectedMarker(nativeLinks[i])) {
+                needsSync = true;
+                break;
             }
+        }
+        if (needsSync) {
+            applyRouteState();
+        }
+    });
+    navAttrObserver.observe(nav, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ['class', 'aria-current', 'aria-selected'],
+    });
+}
 
-            nav.insertBefore(group, groups[groups.length - 1]);
-            updateRoute();
+function syncNav(): void {
+    const content = document.querySelector(SELECTORS.SETTINGS_CONTENT);
+    if (content) {
+        observeSettingsNav(content);
+    }
+    const navMenu = document.querySelector(SELECTORS.NAV_MENU);
+    observeNavMenuSelection(navMenu);
+    const injectedDesktop = injectDesktopNav();
+    const injectedHub = injectHubNav();
+    if (injectedDesktop || injectedHub) {
+        updateRoute();
+    }
+}
+
+function observeSettingsNav(content: Element): void {
+    if (observedSettingsContent === content && navObserver) return;
+    navObserver?.disconnect();
+    observedSettingsContent = content;
+    navObserver = new MutationObserver(() => {
+        if (!observedSettingsContent?.isConnected) {
+            navObserver?.disconnect();
+            navObserver = null;
+            observedSettingsContent = null;
+            return;
+        }
+        syncNav();
+        settingsSearch.sync(observedSettingsContent);
+    });
+    settingsSearch.attach(content);
+    navObserver.observe(content, { childList: true, subtree: true });
+}
+
+function buildNavGroup(): Promise<void> {
+    settingsSearch.setNavSummaries(ENHANCED_NAV_ITEMS.map(({ id, label, summary }) => ({ id, label, summary })));
+    return waitForElement(SELECTORS.SETTINGS_CONTENT, 10000)
+        .then((content) => {
+            if (!location.href.includes('#/settings')) return;
+            observeSettingsNav(content);
+            syncNav();
+            settingsSearch.sync(content);
         })
         .catch(err => {
             console.warn('[Enhanced] Failed to add settings nav group:', err);
@@ -402,7 +664,7 @@ function buildNavGroup(): Promise<void> {
 }
 
 function buildSettingsPage(): Promise<void> {
-    return waitForElement(SELECTORS.SETTINGS_PAGE, 10000)
+    return waitForElement(SELECTORS.SETTINGS_PAGE_CONTAINER, 10000)
         .then(() => {
             if (!location.href.includes('#/settings')) return;
             if (document.getElementById('enhanced')) return;
@@ -412,10 +674,10 @@ function buildSettingsPage(): Promise<void> {
             const pane = document.querySelector(SELECTORS.SETTINGS_PANE);
             const stremioContainer = document.querySelector(SELECTORS.SETTINGS_PAGE_CONTAINER);
             const stremioPage = document.querySelector(SELECTORS.SETTINGS_PAGE);
-            if (!pane || !stremioPage) return;
+            if (!pane || !stremioContainer) return;
             pane.classList.add('enhanced-settings-pane');
 
-            const stremioHead = stremioPage.firstElementChild;
+            const stremioHead = stremioPage?.querySelector('[class*="head-"]') ?? stremioPage?.firstElementChild;
             const sampleGroup = document.querySelector(SELECTORS.SETTINGS_GROUP);
 
             const container = document.createElement('div');
@@ -424,6 +686,15 @@ function buildSettingsPage(): Promise<void> {
             const page = document.createElement('div');
             page.className = classOf(stremioPage);
             page.id = 'enhanced';
+
+            const backLink = document.createElement('a');
+            backLink.setAttribute('tabindex', '0');
+            backLink.setAttribute('title', 'Settings');
+            backLink.setAttribute('data-back', 'true');
+            backLink.className = 'enhanced-back-link button-container-zVLH6';
+            backLink.href = '#/settings';
+            backLink.innerHTML = `<svg class="enhanced-back-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg><div>Settings</div>`;
+            page.appendChild(backLink);
 
             const head = document.createElement('div');
             head.className = classOf(stremioHead);
@@ -692,6 +963,133 @@ function buildSettingsPage(): Promise<void> {
             chapterOption.appendChild(chapterContent);
             playerCategory.appendChild(chapterOption);
 
+            // Frame Interpolation (Smooth Motion) toggle
+            const interpOption = document.createElement('div');
+            interpOption.className = 'enhanced-option';
+
+            const interpHeading = document.createElement('div');
+            interpHeading.className = 'enhanced-option-heading';
+            const interpLabel = document.createElement('div');
+            interpLabel.className = 'enhanced-option-label';
+            interpLabel.textContent = 'Frame Interpolation (Smooth Motion)';
+            const interpDesc = document.createElement('div');
+            interpDesc.className = 'enhanced-option-description';
+            interpDesc.textContent = 'Blend intermediate frames using MPV temporal interpolation (video-sync=display-resample, tscale=oversample) synced to your monitor refresh rate.';
+            interpHeading.appendChild(interpLabel);
+            interpHeading.appendChild(interpDesc);
+
+            const interpContent = document.createElement('div');
+            interpContent.className = 'enhanced-option-content';
+
+            const interpToggle = document.createElement('div');
+            interpToggle.id = 'frameinterpolationToggle';
+            interpToggle.setAttribute('tabindex', '0');
+            interpToggle.setAttribute('role', 'switch');
+            interpToggle.setAttribute('title', 'Frame Interpolation (Smooth Motion)');
+            interpToggle.className = `toggle-container-lZfHP button-container-zVLH6${isFrameInterpolationEnabled() ? ' checked' : ''}`;
+            interpToggle.setAttribute('aria-checked', isFrameInterpolationEnabled() ? 'true' : 'false');
+            interpToggle.style.cssText = 'outline: none; cursor: pointer;';
+
+            const interpKnob = document.createElement('div');
+            interpKnob.className = 'toggle-toOWM';
+            interpToggle.appendChild(interpKnob);
+
+            const onToggleInterp = () => {
+                setFrameInterpolation(!isFrameInterpolationEnabled());
+            };
+            interpToggle.addEventListener('click', onToggleInterp);
+            interpToggle.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onToggleInterp();
+                }
+            });
+
+            interpContent.appendChild(interpToggle);
+            interpOption.appendChild(interpHeading);
+            interpOption.appendChild(interpContent);
+            playerCategory.appendChild(interpOption);
+
+            // Video Aspect Ratio selector
+            const aspectOption = document.createElement('div');
+            aspectOption.className = 'enhanced-option';
+
+            const aspectHeading = document.createElement('div');
+            aspectHeading.className = 'enhanced-option-heading';
+            const aspectLabel = document.createElement('div');
+            aspectLabel.className = 'enhanced-option-label';
+            aspectLabel.textContent = 'Video Aspect Ratio';
+            const aspectDesc = document.createElement('div');
+            aspectDesc.className = 'enhanced-option-description';
+            aspectDesc.innerHTML = 'Override the video aspect ratio or crop to fill ultrawide screens. During playback, press <b>Shift+A</b> to cycle presets live.';
+            aspectHeading.appendChild(aspectLabel);
+            aspectHeading.appendChild(aspectDesc);
+
+            const aspectContent = document.createElement('div');
+            aspectContent.className = 'enhanced-option-content';
+
+            const aspectSelect = document.createElement('select');
+            aspectSelect.id = 'aspectratioSelect';
+            aspectSelect.className = 'enhanced-select';
+            aspectSelect.setAttribute('title', 'Video Aspect Ratio');
+            ASPECT_RATIO_PRESETS.forEach(optData => {
+                const opt = document.createElement('option');
+                opt.value = optData.id;
+                opt.textContent = optData.label;
+                aspectSelect.appendChild(opt);
+            });
+            aspectSelect.value = getAspectRatio();
+            aspectSelect.addEventListener('change', () => {
+                setAspectRatio(aspectSelect.value);
+            });
+
+            aspectContent.appendChild(aspectSelect);
+            aspectOption.appendChild(aspectHeading);
+            aspectOption.appendChild(aspectContent);
+            playerCategory.appendChild(aspectOption);
+
+            // Subtitle Size Increment selector
+            const subStepOption = document.createElement('div');
+            subStepOption.className = 'enhanced-option';
+
+            const subStepHeading = document.createElement('div');
+            subStepHeading.className = 'enhanced-option-heading';
+            const subStepLabel = document.createElement('div');
+            subStepLabel.className = 'enhanced-option-label';
+            subStepLabel.textContent = 'Subtitle Size Increment';
+            const subStepDesc = document.createElement('div');
+            subStepDesc.className = 'enhanced-option-description';
+            subStepDesc.innerHTML = 'Step amount used by the <b>-</b> / <b>+</b> buttons in the player Subtitles menu (10%–400%). Click the percentage in the menu to enter any custom size.';
+            subStepHeading.appendChild(subStepLabel);
+            subStepHeading.appendChild(subStepDesc);
+
+            const subStepContent = document.createElement('div');
+            subStepContent.className = 'enhanced-option-content';
+
+            const subStepSelect = document.createElement('select');
+            subStepSelect.id = 'subsizestepSelect';
+            subStepSelect.className = 'enhanced-select';
+            subStepSelect.setAttribute('title', 'Subtitle Size Increment');
+            SUBTITLE_SIZE_STEP_PRESETS.forEach(step => {
+                const opt = document.createElement('option');
+                opt.value = String(step);
+                opt.textContent = `${step}%${step === 5 ? ' (Default)' : ''}`;
+                subStepSelect.appendChild(opt);
+            });
+            subStepSelect.value = String(getSubtitleSizeStep());
+            subStepSelect.addEventListener('change', () => {
+                const nextStep = Number(subStepSelect.value);
+                if (Number.isFinite(nextStep) && nextStep >= 1) {
+                    setSubtitleSizeStepState(nextStep);
+                    postEnhancedMessage('setSubSizeStep', { step: nextStep });
+                }
+            });
+
+            subStepContent.appendChild(subStepSelect);
+            subStepOption.appendChild(subStepHeading);
+            subStepOption.appendChild(subStepContent);
+            playerCategory.appendChild(subStepOption);
+
             // Stats for Nerds shortcut reference
             const statsOption = document.createElement('div');
             statsOption.className = 'enhanced-option';
@@ -702,7 +1100,7 @@ function buildSettingsPage(): Promise<void> {
             statsLabel.textContent = 'Stats for Nerds & Quick Shader Menu';
             const statsDesc = document.createElement('div');
             statsDesc.className = 'enhanced-option-description';
-            statsDesc.textContent = 'During playback, press I to toggle live codec/HDR/hwdec/cache telemetry, or press Ctrl+Shift+U to switch GLSL shaders live.';
+            statsDesc.innerHTML = 'During playback, press <b>I</b> to toggle live codec/HDR/hwdec/cache telemetry, <b>Shift+A</b> to cycle aspect ratio, or <b>Ctrl+Shift+U</b> to switch GLSL shaders live.';
             statsHeading.appendChild(statsLabel);
             statsHeading.appendChild(statsDesc);
             statsOption.appendChild(statsHeading);
@@ -721,6 +1119,11 @@ function buildSettingsPage(): Promise<void> {
             playerCategory.appendChild(shadersGrid);
 
             page.appendChild(playerCategory);
+
+            // Controller Category
+            const controllerCategory = createCategory('enhanced-controller-category', 'controller', 'Controller', sampleGroup);
+            buildControllerCategoryContent(controllerCategory);
+            page.appendChild(controllerCategory);
 
             // General Category (Discord Rich Presence + Backup & Restore)
             const generalCategory = createCategory('enhanced-general-category', 'general', 'General', sampleGroup);
@@ -803,6 +1206,88 @@ function buildSettingsPage(): Promise<void> {
             backupOption.appendChild(backupHeading);
             backupOption.appendChild(backupContent);
             generalCategory.appendChild(backupOption);
+
+            // External Player (VLC / MPV) with watch progress sync
+            const extPlayerOption = document.createElement('div');
+            extPlayerOption.className = 'enhanced-option';
+
+            const extPlayerHeading = document.createElement('div');
+            extPlayerHeading.className = 'enhanced-option-heading';
+            const extPlayerLabel = document.createElement('div');
+            extPlayerLabel.className = 'enhanced-option-label';
+            extPlayerLabel.textContent = 'External Player';
+            const extPlayerDesc = document.createElement('div');
+            extPlayerDesc.className = 'enhanced-option-description';
+            extPlayerDesc.textContent = 'Open streams in an external player (VLC or standalone MPV) with resume seek, subtitles, Discord RPC, and automatic Continue Watching sync.';
+            extPlayerHeading.appendChild(extPlayerLabel);
+            extPlayerHeading.appendChild(extPlayerDesc);
+
+            const extPlayerContent = document.createElement('div');
+            extPlayerContent.className = 'enhanced-option-content';
+
+            const extPlayerSelect = document.createElement('select');
+            extPlayerSelect.id = 'external-player-dropdown';
+            extPlayerSelect.className = 'enhanced-select';
+            extPlayerSelect.setAttribute('title', 'External Player');
+            [
+                { value: 'disabled', label: 'Disabled (Built-in MPV)' },
+                { value: 'mpv', label: 'MPV' },
+                { value: 'vlc', label: 'VLC' },
+            ].forEach(optData => {
+                const opt = document.createElement('option');
+                opt.value = optData.value;
+                opt.textContent = optData.label;
+                extPlayerSelect.appendChild(opt);
+            });
+            extPlayerSelect.value = getExternalPlayer();
+            extPlayerSelect.addEventListener('change', () => {
+                setExternalPlayer(extPlayerSelect.value as ExternalPlayerId);
+            });
+
+            extPlayerContent.appendChild(extPlayerSelect);
+            extPlayerOption.appendChild(extPlayerHeading);
+            extPlayerOption.appendChild(extPlayerContent);
+            generalCategory.appendChild(extPlayerOption);
+
+            const buildExtPathRow = (player: 'vlc' | 'mpv', title: string, placeholder: string): HTMLElement => {
+                const row = document.createElement('div');
+                row.id = `${player}-path-option`;
+                row.className = 'enhanced-option';
+                row.style.display = getExternalPlayer() === player ? '' : 'none';
+
+                const heading = document.createElement('div');
+                heading.className = 'enhanced-option-heading';
+                const label = document.createElement('div');
+                label.className = 'enhanced-option-label';
+                label.textContent = title;
+                const desc = document.createElement('div');
+                desc.className = 'enhanced-option-description';
+                desc.textContent = 'Leave blank to auto-detect from system PATH.';
+                heading.appendChild(label);
+                heading.appendChild(desc);
+
+                const group = document.createElement('div');
+                group.className = 'enhanced-option-input-group';
+                const input = document.createElement('input');
+                input.id = `external-player-${player}-path`;
+                input.type = 'text';
+                input.className = 'enhanced-text-input';
+                input.placeholder = placeholder;
+                input.spellcheck = false;
+                input.autocomplete = 'off';
+                input.value = getExternalPlayerPath(player);
+                input.addEventListener('change', () => {
+                    setExternalPlayerPath(player, input.value);
+                });
+                group.appendChild(input);
+
+                row.appendChild(heading);
+                row.appendChild(group);
+                return row;
+            };
+
+            generalCategory.appendChild(buildExtPathRow('vlc', 'Custom VLC Executable Path', '/usr/bin/vlc'));
+            generalCategory.appendChild(buildExtPathRow('mpv', 'Custom MPV Executable Path', '/usr/bin/mpv'));
 
             page.appendChild(generalCategory);
 
@@ -943,6 +1428,12 @@ function buildSettingsPage(): Promise<void> {
                 'rememberWindowState',
                 'Remember window state',
                 'Save and restore window dimensions, maximized and fullscreen state.',
+                false
+            ));
+            preferencesCategory.appendChild(createShellToggleOption(
+                'closeToTray',
+                'Close to system tray',
+                'Hide the window to the system tray instead of quitting when clicking the close button.',
                 false
             ));
             preferencesCategory.appendChild(createShellToggleOption(
@@ -1134,10 +1625,15 @@ function buildSettingsPage(): Promise<void> {
             syncThumbnailPreviewSizeSelect();
             syncDiscordRpcToggle();
             syncChapterMarkersToggle();
+            syncFrameInterpolationToggle();
+            syncAspectRatioSelect();
+            syncSubtitleSizeStepSelect();
+            syncExternalPlayerUI();
             syncShaderSettingsUI();
             syncShellPreferencesUI();
 
             updateRoute();
+            settingsSearch.sync();
         })
         .catch(err => {
             console.warn('[Enhanced] Waiting for settings page:', err);
@@ -1159,14 +1655,18 @@ export function checkSettings(): void {
     injectSettingsStyles();
     updateRoute();
 
-    if (document.getElementById('enhanced') && document.querySelector('[data-enhanced-nav]')) return;
+    if (document.getElementById('enhanced')) {
+        syncNav();
+        settingsSearch.sync();
+        return;
+    }
     if (isBuilding && Date.now() - buildStartedAt < 10000) return;
     isBuilding = true;
     buildStartedAt = Date.now();
 
     // Stremio rebuilt its settings page (or this is the first visit): drop anything of ours that's left.
     document.getElementById('enhanced')?.closest('.enhanced-page-container')?.remove();
-    document.querySelector('[data-enhanced-nav]')?.remove();
+    document.querySelectorAll('[data-enhanced-nav], [data-enhanced-hub-nav]').forEach(el => el.remove());
 
     // Fetch fresh list from Rust
     postEnhancedMessage('getData');

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use discord_rich_presence::{
     DiscordIpc, DiscordIpcClient,
-    activity::{Activity, ActivityType, Assets},
+    activity::{Activity, ActivityType, Assets, StatusDisplayType},
 };
 use tracing::{error, warn};
 
@@ -45,6 +45,7 @@ impl Discord {
 
         let activity = Activity::default()
             .activity_type(ActivityType::Watching)
+            .status_display_type(StatusDisplayType::Details)
             .details(details)
             .state(state)
             .assets(assets);

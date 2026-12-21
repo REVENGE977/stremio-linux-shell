@@ -1,4 +1,6 @@
+pub mod external_player;
 pub mod shaders;
+pub mod subtitle_proxy;
 pub mod updater;
 
 use std::collections::HashMap;
@@ -16,6 +18,11 @@ pub const ENHANCED_SCRIPT: &str = include_str!("enhanced.js");
 pub const DEFAULT_THUMBNAIL_PREVIEW_SIZE: u32 = 240;
 const MIN_THUMBNAIL_PREVIEW_SIZE: u32 = 160;
 const MAX_THUMBNAIL_PREVIEW_SIZE: u32 = 360;
+pub const DEFAULT_SUB_SIZE_STEP: u32 = 5;
+const MIN_SUB_SIZE_STEP: u32 = 1;
+const MAX_SUB_SIZE_STEP: u32 = 50;
+const MIN_SUB_SCALE: f64 = 0.05;
+const MAX_SUB_SCALE: f64 = 10.0;
 
 /// Metadata parsed from plugin/theme file headers.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -25,6 +32,8 @@ pub struct Metadata {
     pub update_url: String,
     pub version: String,
     pub author: String,
+    #[serde(default)]
+    pub requirements: Vec<String>,
 }
 
 /// A loaded plugin with its metadata and script content.
@@ -79,8 +88,45 @@ fn default_shader_preset() -> String {
     "off".to_string()
 }
 
+fn default_aspect_ratio() -> String {
+    "default".to_string()
+}
+
+fn default_sub_size_step() -> u32 {
+    DEFAULT_SUB_SIZE_STEP
+}
+
+fn default_external_player() -> String {
+    "disabled".to_string()
+}
+
 pub fn clamp_thumbnail_preview_size(size: u32) -> u32 {
     size.clamp(MIN_THUMBNAIL_PREVIEW_SIZE, MAX_THUMBNAIL_PREVIEW_SIZE)
+}
+
+pub fn clamp_sub_size_step(step: u32) -> u32 {
+    step.clamp(MIN_SUB_SIZE_STEP, MAX_SUB_SIZE_STEP)
+}
+
+pub fn sanitize_sub_scale(scale: Option<f64>) -> Option<f64> {
+    scale
+        .filter(|v| v.is_finite() && (MIN_SUB_SCALE..=MAX_SUB_SCALE).contains(v))
+        .map(|v| (v * 1_000_000.0).round() / 1_000_000.0)
+}
+
+pub fn sanitize_aspect_ratio(ratio: &str) -> String {
+    match ratio {
+        "16:9" | "16:10" | "21:9" | "4:3" | "fill" => ratio.to_string(),
+        _ => "default".to_string(),
+    }
+}
+
+pub fn sanitize_external_player(player: &str) -> String {
+    match player.to_ascii_lowercase().as_str() {
+        "vlc" => "vlc".to_string(),
+        "mpv" => "mpv".to_string(),
+        _ => "disabled".to_string(),
+    }
 }
 
 /// Persistent settings stored in `settings.json`.
@@ -110,6 +156,20 @@ pub struct Settings {
     pub shader_preset: String,
     #[serde(default = "default_true", alias = "chapter_markers")]
     pub chapter_markers: bool,
+    #[serde(default, alias = "frame_interpolation")]
+    pub frame_interpolation: bool,
+    #[serde(default = "default_aspect_ratio", alias = "aspect_ratio")]
+    pub aspect_ratio: String,
+    #[serde(default, alias = "sub_scale")]
+    pub sub_scale: Option<f64>,
+    #[serde(default = "default_sub_size_step", alias = "sub_size_step")]
+    pub sub_size_step: u32,
+    #[serde(default = "default_external_player", alias = "external_player")]
+    pub external_player: String,
+    #[serde(default, alias = "external_player_vlc_path")]
+    pub external_player_vlc_path: String,
+    #[serde(default, alias = "external_player_mpv_path")]
+    pub external_player_mpv_path: String,
 }
 
 impl Default for Settings {
@@ -123,6 +183,13 @@ impl Default for Settings {
             discord_rpc: true,
             shader_preset: default_shader_preset(),
             chapter_markers: true,
+            frame_interpolation: false,
+            aspect_ratio: default_aspect_ratio(),
+            sub_scale: None,
+            sub_size_step: DEFAULT_SUB_SIZE_STEP,
+            external_player: default_external_player(),
+            external_player_vlc_path: String::new(),
+            external_player_mpv_path: String::new(),
         }
     }
 }
@@ -244,6 +311,54 @@ pub enum EnhancedAction {
     SetChapterMarkers {
         enabled: bool,
     },
+    SetFrameInterpolation {
+        enabled: bool,
+    },
+    SetAspectRatio {
+        ratio: String,
+    },
+    SetSubScale {
+        scale: Option<f64>,
+    },
+    SetSubSizeStep {
+        step: u32,
+    },
+    SetExternalPlayer {
+        player: String,
+    },
+    SetExternalPlayerPath {
+        player: String,
+        path: String,
+    },
+    GetExternalPlayerPaths {
+        id: String,
+    },
+    LaunchExternalPlayer {
+        id: String,
+        player: String,
+        stream_url: String,
+        #[serde(default)]
+        custom_path: Option<String>,
+        #[serde(default)]
+        subtitles: Vec<external_player::ExternalSubtitleTrack>,
+        #[serde(default)]
+        start_time: Option<f64>,
+    },
+    SetControllerEnabled {
+        id: String,
+        enabled: bool,
+    },
+    GetConnectedControllers {
+        id: String,
+    },
+    ToggleFullscreen,
+    SetDiscordActivity {
+        details: String,
+        state: String,
+        #[serde(default)]
+        image: Option<String>,
+    },
+    ClearDiscordActivity,
     SelfUpdateAppImage {
         id: String,
         download_url: String,
@@ -257,6 +372,7 @@ pub enum EnhancedAction {
 #[serde(rename_all = "camelCase")]
 pub struct ShellPreferencesUiData {
     pub remember_window_state: bool,
+    pub close_to_tray: bool,
     pub no_window_decorations: bool,
     pub native_titlebar: bool,
     pub system_theme: bool,
@@ -269,6 +385,7 @@ impl Default for ShellPreferencesUiData {
     fn default() -> Self {
         Self {
             remember_window_state: true,
+            close_to_tray: true,
             no_window_decorations: false,
             native_titlebar: false,
             system_theme: true,
@@ -290,6 +407,7 @@ pub fn read_shell_preferences() -> ShellPreferencesUiData {
     let settings = GioSettings::new(crate::app::config::APP_ID);
     ShellPreferencesUiData {
         remember_window_state: settings.boolean("remember-window-state"),
+        close_to_tray: settings.boolean("close-to-tray"),
         no_window_decorations: settings.boolean("no-window-decorations"),
         native_titlebar: settings.boolean("native-titlebar"),
         system_theme: settings.boolean("system-theme"),
@@ -323,6 +441,7 @@ pub struct ThemeUiData {
     pub version: String,
     pub author: String,
     pub update_url: String,
+    pub requirements: Vec<String>,
     pub css: String,
     pub is_active: bool,
 }
@@ -344,6 +463,16 @@ pub struct EnhancedUiData {
     pub shader_preset: String,
     pub shader_presets: Vec<shaders::ShaderPresetUiData>,
     pub chapter_markers: bool,
+    pub frame_interpolation: bool,
+    pub aspect_ratio: String,
+    pub sub_scale: Option<f64>,
+    pub sub_size_step: u32,
+    pub external_player: String,
+    pub external_player_vlc_path: String,
+    pub external_player_mpv_path: String,
+    pub external_player_paths: external_player::ExternalPlayerPaths,
+    pub subtitle_proxy_url: Option<String>,
+    pub is_gamescope: bool,
     pub install_info: updater::InstallInfo,
     pub shell_preferences: ShellPreferencesUiData,
 }
@@ -451,6 +580,55 @@ impl EnhancedManager {
         self.save_settings();
     }
 
+    /// Enable or disable MPV frame interpolation (smooth motion).
+    pub fn set_frame_interpolation(&mut self, enabled: bool) {
+        self.settings.frame_interpolation = enabled;
+        self.save_settings();
+    }
+
+    /// Persist video aspect ratio override.
+    pub fn set_aspect_ratio(&mut self, ratio: &str) -> String {
+        let clean = sanitize_aspect_ratio(ratio);
+        self.settings.aspect_ratio = clean.clone();
+        self.save_settings();
+        clean
+    }
+
+    /// Persist custom MPV subtitle scale override.
+    pub fn set_sub_scale(&mut self, scale: Option<f64>) -> Option<f64> {
+        let clean = sanitize_sub_scale(scale);
+        self.settings.sub_scale = clean;
+        self.save_settings();
+        clean
+    }
+
+    /// Persist subtitle size +/- step increment percentage.
+    pub fn set_sub_size_step(&mut self, step: u32) -> u32 {
+        let clean = clamp_sub_size_step(step);
+        self.settings.sub_size_step = clean;
+        self.save_settings();
+        clean
+    }
+
+    /// Persist selected external player ("disabled", "vlc", "mpv").
+    pub fn set_external_player(&mut self, player: &str) -> String {
+        let clean = sanitize_external_player(player);
+        self.settings.external_player = clean.clone();
+        self.save_settings();
+        clean
+    }
+
+    /// Persist custom executable path for a Linux external player.
+    pub fn set_external_player_path(&mut self, player: &str, path: &str) {
+        let trimmed = path.trim().to_string();
+        match player.to_ascii_lowercase().as_str() {
+            "vlc" => self.settings.external_player_vlc_path = trimmed,
+            "mpv" => self.settings.external_player_mpv_path = trimmed,
+            _ => return,
+        }
+        self.save_settings();
+    }
+
     /// Open the shaders directory in the default file manager.
     pub fn open_shaders_folder(&self) {
         open_folder(&self.shaders_dir);
@@ -537,6 +715,10 @@ impl EnhancedManager {
             .map_err(|e| format!("Invalid settings format: {e}"))?;
         imported.thumbnail_preview_size =
             clamp_thumbnail_preview_size(imported.thumbnail_preview_size);
+        imported.aspect_ratio = sanitize_aspect_ratio(&imported.aspect_ratio);
+        imported.sub_scale = sanitize_sub_scale(imported.sub_scale);
+        imported.sub_size_step = clamp_sub_size_step(imported.sub_size_step);
+        imported.external_player = sanitize_external_player(&imported.external_player);
 
         if let Some(ref active) = imported.active_theme {
             if let Some(matched) = self
@@ -682,7 +864,11 @@ impl EnhancedManager {
     }
 
     /// Formats plugins, themes, and server status for the web interface.
-    pub fn ui_data(&self, server_running: bool) -> EnhancedUiData {
+    pub fn ui_data(
+        &self,
+        server_running: bool,
+        subtitle_proxy_url: Option<String>,
+    ) -> EnhancedUiData {
         let plugins = self
             .plugins
             .iter()
@@ -722,6 +908,7 @@ impl EnhancedManager {
                     version: t.metadata.version.clone(),
                     author: t.metadata.author.clone(),
                     update_url: t.metadata.update_url.clone(),
+                    requirements: t.metadata.requirements.clone(),
                     css: t.content.clone(),
                     is_active,
                 }
@@ -750,6 +937,16 @@ impl EnhancedManager {
             shader_preset: self.settings.shader_preset.clone(),
             shader_presets: shaders::ui_presets(&self.shaders_dir),
             chapter_markers: self.settings.chapter_markers,
+            frame_interpolation: self.settings.frame_interpolation,
+            aspect_ratio: sanitize_aspect_ratio(&self.settings.aspect_ratio),
+            sub_scale: sanitize_sub_scale(self.settings.sub_scale),
+            sub_size_step: clamp_sub_size_step(self.settings.sub_size_step),
+            external_player: sanitize_external_player(&self.settings.external_player),
+            external_player_vlc_path: self.settings.external_player_vlc_path.clone(),
+            external_player_mpv_path: self.settings.external_player_mpv_path.clone(),
+            external_player_paths: external_player::find_player_paths(),
+            subtitle_proxy_url,
+            is_gamescope: crate::app::gamepad::is_gamescope_session(),
             install_info: updater::detect_install_info(),
             shell_preferences: read_shell_preferences(),
         }
@@ -812,6 +1009,7 @@ impl EnhancedManager {
                                 update_url: String::new(),
                                 version: "1.0.0".to_string(),
                                 author: "Unknown".to_string(),
+                                requirements: Vec::new(),
                             }
                         });
 
@@ -869,6 +1067,7 @@ impl EnhancedManager {
                                 update_url: String::new(),
                                 version: "1.0.0".to_string(),
                                 author: "Unknown".to_string(),
+                                requirements: Vec::new(),
                             }
                         });
 
@@ -1007,6 +1206,9 @@ fn parse_metadata(content: &str) -> Option<Metadata> {
     let update_url = extract_tag(block, "updateUrl").unwrap_or_default();
     let version = extract_tag(block, "version").unwrap_or_default();
     let author = extract_tag(block, "author").unwrap_or_default();
+    let requirements = extract_tag(block, "requirements")
+        .map(|raw| parse_requirements(&raw))
+        .unwrap_or_default();
 
     Some(Metadata {
         name,
@@ -1014,13 +1216,39 @@ fn parse_metadata(content: &str) -> Option<Metadata> {
         update_url,
         version,
         author,
+        requirements,
     })
+}
+
+fn parse_requirements(raw: &str) -> Vec<String> {
+    if let Ok(list) = serde_json::from_str::<Vec<String>>(raw) {
+        return list
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    raw.trim_matches(|c| c == '[' || c == ']')
+        .split(',')
+        .map(|s| {
+            s.trim()
+                .trim_matches(|c| c == '\'' || c == '"')
+                .trim()
+                .to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 /// Extracts the value of a `@tag` from a metadata comment block.
 fn extract_tag(block: &str, tag: &str) -> Option<String> {
+    let inner = block
+        .strip_prefix("/**")
+        .unwrap_or(block)
+        .strip_suffix("*/")
+        .unwrap_or(block);
     let target = format!("@{tag}").to_lowercase();
-    for line in block.lines() {
+    for line in inner.lines() {
         let trimmed = line.trim().trim_start_matches('*').trim();
         let trimmed_lower = trimmed.to_lowercase();
         if trimmed_lower.starts_with(&target) {
@@ -1185,6 +1413,68 @@ mod tests {
             serde_json::from_str::<EnhancedAction>(restart).unwrap(),
             EnhancedAction::RestartApp
         ));
+
+        let set_interp = r#"{"action":"setFrameInterpolation","enabled":true}"#;
+        match serde_json::from_str::<EnhancedAction>(set_interp).unwrap() {
+            EnhancedAction::SetFrameInterpolation { enabled } => assert!(enabled),
+            _ => panic!("Wrong action"),
+        }
+
+        let set_aspect = r#"{"action":"setAspectRatio","ratio":"21:9"}"#;
+        match serde_json::from_str::<EnhancedAction>(set_aspect).unwrap() {
+            EnhancedAction::SetAspectRatio { ratio } => assert_eq!(ratio, "21:9"),
+            _ => panic!("Wrong action"),
+        }
+
+        let set_sub_scale = r#"{"action":"setSubScale","scale":0.75}"#;
+        match serde_json::from_str::<EnhancedAction>(set_sub_scale).unwrap() {
+            EnhancedAction::SetSubScale { scale } => assert_eq!(scale, Some(0.75)),
+            _ => panic!("Wrong action"),
+        }
+
+        let set_sub_step = r#"{"action":"setSubSizeStep","step":10}"#;
+        match serde_json::from_str::<EnhancedAction>(set_sub_step).unwrap() {
+            EnhancedAction::SetSubSizeStep { step } => assert_eq!(step, 10),
+            _ => panic!("Wrong action"),
+        }
+
+        let set_ext = r#"{"action":"setExternalPlayer","player":"mpv"}"#;
+        match serde_json::from_str::<EnhancedAction>(set_ext).unwrap() {
+            EnhancedAction::SetExternalPlayer { player } => assert_eq!(player, "mpv"),
+            _ => panic!("Wrong action"),
+        }
+
+        let set_ctrl = r#"{"action":"setControllerEnabled","id":"c1","enabled":true}"#;
+        match serde_json::from_str::<EnhancedAction>(set_ctrl).unwrap() {
+            EnhancedAction::SetControllerEnabled { id, enabled } => {
+                assert_eq!(id, "c1");
+                assert!(enabled);
+            }
+            _ => panic!("Wrong action"),
+        }
+    }
+
+    #[test]
+    fn test_parse_metadata_requirements() {
+        let css = r#"
+/**
+ * @name Fancy Theme
+ * @description Test
+ * @version 1.0.0
+ * @author Alice
+ * @requirements ["foo.plugin.js", "bar.plugin.js"]
+ */
+body {}
+"#;
+        let meta = parse_metadata(css).expect("metadata parsed");
+        assert_eq!(meta.requirements, vec!["foo.plugin.js", "bar.plugin.js"]);
+
+        let css2 = "/** @name Simple\n * @requirements alpha.plugin.js, beta.plugin.js\n */";
+        let meta2 = parse_metadata(css2).expect("metadata2 parsed");
+        assert_eq!(
+            meta2.requirements,
+            vec!["alpha.plugin.js", "beta.plugin.js"]
+        );
     }
 
     #[test]
@@ -1252,6 +1542,13 @@ mod tests {
                 discord_rpc: false,
                 shader_preset: "off".to_string(),
                 chapter_markers: true,
+                frame_interpolation: true,
+                aspect_ratio: "21:9".to_string(),
+                sub_scale: Some(0.8),
+                sub_size_step: 10,
+                external_player: "mpv".to_string(),
+                external_player_vlc_path: String::new(),
+                external_player_mpv_path: "/usr/bin/mpv".to_string(),
             },
             plugins: vec![
                 Plugin {
@@ -1262,6 +1559,7 @@ mod tests {
                         update_url: String::new(),
                         version: "1.0.0".to_string(),
                         author: "Test".to_string(),
+                        requirements: Vec::new(),
                     },
                     content: String::new(),
                 },
@@ -1273,6 +1571,7 @@ mod tests {
                         update_url: String::new(),
                         version: "1.0.0".to_string(),
                         author: "Test".to_string(),
+                        requirements: Vec::new(),
                     },
                     content: String::new(),
                 },
@@ -1285,6 +1584,7 @@ mod tests {
                     update_url: String::new(),
                     version: "1.0.0".to_string(),
                     author: "Test".to_string(),
+                    requirements: Vec::new(),
                 },
                 content: String::new(),
             }],

@@ -4,6 +4,7 @@ export interface MetaData {
     version?: string;
     author?: string;
     updateUrl?: string;
+    requirements?: string[];
 }
 
 export interface PluginUiData {
@@ -24,6 +25,7 @@ export interface ThemeUiData {
     version: string;
     author: string;
     updateUrl?: string;
+    requirements?: string[];
     css: string;
     isActive?: boolean;
 }
@@ -40,12 +42,18 @@ export interface ServerStatusUiData {
 
 export interface ShellPreferencesUiData {
     rememberWindowState: boolean;
+    closeToTray: boolean;
     noWindowDecorations: boolean;
     nativeTitlebar: boolean;
     systemTheme: boolean;
     kdeTheme: boolean;
     isDesktopKde: boolean;
     mpvConfigLocation: string;
+}
+
+export interface ExternalPlayerPaths {
+    vlc?: string | null;
+    mpv?: string | null;
 }
 
 export interface ShaderPresetUiData {
@@ -132,6 +140,16 @@ export interface EnhancedData {
     shaderPreset?: string;
     shaderPresets?: ShaderPresetUiData[];
     chapterMarkers?: boolean;
+    frameInterpolation?: boolean;
+    aspectRatio?: string;
+    subScale?: number | null;
+    subSizeStep?: number;
+    externalPlayer?: 'disabled' | 'vlc' | 'mpv' | string;
+    externalPlayerVlcPath?: string;
+    externalPlayerMpvPath?: string;
+    externalPlayerPaths?: ExternalPlayerPaths;
+    subtitleProxyUrl?: string | null;
+    isGamescope?: boolean;
     installInfo?: InstallInfo;
     shellPreferences?: ShellPreferencesUiData;
 }
