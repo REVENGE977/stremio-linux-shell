@@ -62,6 +62,16 @@ fn clean_abs_path(path: PathBuf) -> PathBuf {
     abs
 }
 
+fn find_env_ffmpeg_bins() -> Option<(PathBuf, PathBuf)> {
+    let ffmpeg = PathBuf::from(env::var_os("FFMPEG_BIN")?);
+    let ffprobe = PathBuf::from(env::var_os("FFPROBE_BIN")?);
+    if ffmpeg.is_file() && ffprobe.is_file() {
+        Some((clean_abs_path(ffmpeg), clean_abs_path(ffprobe)))
+    } else {
+        None
+    }
+}
+
 pub fn find_shipped_bin_dir() -> Option<PathBuf> {
     if let Ok(mut app_dir) = env::current_exe() {
         app_dir.pop();
@@ -98,7 +108,7 @@ pub fn find_shipped_bin_dir() -> Option<PathBuf> {
 }
 
 pub fn is_ffmpeg_installed() -> bool {
-    if find_shipped_bin_dir().is_some() {
+    if find_env_ffmpeg_bins().is_some() || find_shipped_bin_dir().is_some() {
         return true;
     }
     let dir = server_dir();
@@ -162,7 +172,7 @@ fn find_and_move_binary(dir: &Path, filename: &str, dest: &Path) {
 }
 
 pub fn download_and_extract_ffmpeg() -> Result<(), String> {
-    if find_shipped_bin_dir().is_some() {
+    if find_env_ffmpeg_bins().is_some() || find_shipped_bin_dir().is_some() {
         return Ok(());
     }
 
@@ -377,7 +387,18 @@ impl Server {
         }
 
         let mut path_entries = Vec::new();
-        if let Some(bin_dir) = find_shipped_bin_dir() {
+        if let Some((ffmpeg, ffprobe)) = find_env_ffmpeg_bins() {
+            command.env("FFMPEG_BIN", &ffmpeg);
+            command.env("FFPROBE_BIN", &ffprobe);
+            if let Some(dir) = ffmpeg.parent() {
+                path_entries.push(dir.display().to_string());
+            }
+            if let Some(dir) = ffprobe.parent()
+                && ffprobe.parent() != ffmpeg.parent()
+            {
+                path_entries.push(dir.display().to_string());
+            }
+        } else if let Some(bin_dir) = find_shipped_bin_dir() {
             command.env("FFMPEG_BIN", bin_dir.join("ffmpeg"));
             command.env("FFPROBE_BIN", bin_dir.join("ffprobe"));
             path_entries.push(bin_dir.display().to_string());

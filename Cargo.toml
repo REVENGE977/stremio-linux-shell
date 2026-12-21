@@ -1,6 +1,6 @@
 [package]
 name = "stremio-linux-shell-enhanced"
-version = "1.3.0-enhanced.1"
+version = "1.3.1-enhanced.1"
 description = "Community-enhanced native Linux desktop client based on Stremio Linux Shell"
 authors = ["REVENGE977", "Stremio"]
 homepage = "https://github.com/REVENGE977/stremio-linux-shell"
@@ -9,7 +9,7 @@ license = "GPL-3.0-only"
 edition = "2024"
 
 [package.metadata.server]
-version = "v4.22.6"
+version = "v4.23.0"
 
 [features]
 offline-build = []
