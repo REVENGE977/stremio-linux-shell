@@ -764,7 +764,9 @@ export function setupVideoBridge(): HTMLVideoElement {
                             mountBridgeHost();
                             bridgeVideo!.dispatchEvent(new Event('loadstart'));
                             bridgeVideo!.dispatchEvent(new Event('loadedmetadata'));
-                            enforceTransparency(true);
+                            if (isPlayerHash()) {
+                                enforceTransparency(true);
+                            }
                             syncPlaybackTimer();
                         }
                     } else if (name === 'speed') {

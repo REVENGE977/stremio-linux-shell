@@ -499,6 +499,8 @@ fn run_thumbnail_loop(
     let mut preview_size = initial_preview_size.clamp(MIN_THUMB_MAX_WIDTH, MAX_THUMB_MAX_WIDTH);
     let mut engine: Option<ThumbnailEngine> = None;
     let mut current_url: Option<String> = None;
+    let mut min_entry_id: i64 = 0;
+    let mut active_started = false;
     let mut file_ready = false;
     let mut load_failed = false;
     let mut load_started_at: Option<Instant> = None;
@@ -527,6 +529,7 @@ fn run_thumbnail_loop(
                         if !enabled {
                             pending_request = None;
                             in_flight = None;
+                            active_started = false;
                             file_ready = false;
                             load_failed = false;
                             load_started_at = None;
@@ -552,6 +555,7 @@ fn run_thumbnail_loop(
                                 }
                             }
                             if let Some(ref eng) = engine {
+                                active_started = false;
                                 file_ready = false;
                                 load_failed = false;
                                 load_started_at = Some(Instant::now());
@@ -565,6 +569,9 @@ fn run_thumbnail_loop(
                                 {
                                     warn!("[ThumbFast] loadfile failed: {err:?}");
                                     load_failed = true;
+                                } else if let Ok(id) = eng.mpv.get_property::<i64>("playlist/0/id")
+                                {
+                                    min_entry_id = min_entry_id.max(id);
                                 }
                             }
                         }
@@ -620,6 +627,7 @@ fn run_thumbnail_loop(
                         continue;
                     }
                     current_url = maybe_url.clone();
+                    active_started = false;
                     file_ready = false;
                     load_failed = false;
                     load_started_at = None;
@@ -655,6 +663,9 @@ fn run_thumbnail_loop(
                                 {
                                     warn!("[ThumbFast] loadfile failed: {err:?}");
                                     load_failed = true;
+                                } else if let Ok(id) = eng.mpv.get_property::<i64>("playlist/0/id")
+                                {
+                                    min_entry_id = min_entry_id.max(id);
                                 }
                             }
                         }
@@ -683,11 +694,20 @@ fn run_thumbnail_loop(
                 match raw_ev.event_id {
                     libmpv2_sys::mpv_event_id_MPV_EVENT_NONE => break,
                     libmpv2_sys::mpv_event_id_MPV_EVENT_SHUTDOWN => {
+                        active_started = false;
                         file_ready = false;
                         load_failed = true;
                         break;
                     }
+                    libmpv2_sys::mpv_event_id_MPV_EVENT_START_FILE => {
+                        let start_file =
+                            unsafe { *(raw_ev.data as *const libmpv2_sys::mpv_event_start_file) };
+                        active_started = start_file.playlist_entry_id >= min_entry_id;
+                    }
                     libmpv2_sys::mpv_event_id_MPV_EVENT_FILE_LOADED => {
+                        if !active_started {
+                            continue;
+                        }
                         file_ready = true;
                         load_failed = false;
                         load_started_at = None;
@@ -723,6 +743,17 @@ fn run_thumbnail_loop(
                         }
                     }
                     libmpv2_sys::mpv_event_id_MPV_EVENT_END_FILE => {
+                        let end_file =
+                            unsafe { *(raw_ev.data as *const libmpv2_sys::mpv_event_end_file) };
+                        if end_file.playlist_entry_id < min_entry_id {
+                            continue;
+                        }
+                        active_started = false;
+                        if end_file.reason
+                            == libmpv2_sys::mpv_end_file_reason_MPV_END_FILE_REASON_REDIRECT
+                        {
+                            continue;
+                        }
                         if !file_ready {
                             load_failed = true;
                         }

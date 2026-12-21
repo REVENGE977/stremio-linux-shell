@@ -970,14 +970,8 @@ impl ApplicationImpl for Application {
 
         video.connect_playback_started(clone!(
             #[weak]
-            video,
-            #[weak]
-            webview,
-            #[weak]
             mpris,
             move || {
-                video.set_visible(true);
-                webview.set_transparent(true);
                 mpris.start();
             }
         ));
@@ -989,14 +983,21 @@ impl ApplicationImpl for Application {
             video,
             #[weak]
             webview,
-            move || {
-                let url = active_stream_url_ready.borrow().clone();
-                let _ = thumbnail_tx_ready.send(ThumbnailCmd::SetSource(url));
-                let chapters = video.get_chapters();
-                if let Ok(json) = serde_json::to_string(&chapters) {
-                    let script =
-                        format!("window.__receiveChapters && window.__receiveChapters({json});");
-                    webview.evaluate_javascript(&script);
+            move |load_id, ready| {
+                let message =
+                    ipc::create_response(IpcEvent::Mpv(IpcEventMpv::VideoReady((load_id, ready))));
+                webview.send(&message);
+
+                if ready {
+                    let url = active_stream_url_ready.borrow().clone();
+                    let _ = thumbnail_tx_ready.send(ThumbnailCmd::SetSource(url));
+                    let chapters = video.get_chapters();
+                    if let Ok(json) = serde_json::to_string(&chapters) {
+                        let script = format!(
+                            "window.__receiveChapters && window.__receiveChapters({json});"
+                        );
+                        webview.evaluate_javascript(&script);
+                    }
                 }
             }
         ));
@@ -1006,14 +1007,10 @@ impl ApplicationImpl for Application {
             #[weak]
             window,
             #[weak]
-            video,
-            #[weak]
             webview,
             #[weak]
             mpris,
             move |reason| {
-                video.set_visible(false);
-                webview.set_transparent(false);
                 let _ = thumbnail_tx_ended.send(ThumbnailCmd::SetSource(None));
                 webview.evaluate_javascript(
                     "window.__receiveChapters && window.__receiveChapters([]);",
@@ -1154,17 +1151,11 @@ impl ApplicationImpl for Application {
                                             let _ = thumbnail_tx_for_ipc
                                                 .send(ThumbnailCmd::SetSource(None));
                                         }
-                                        video.set_playing(true);
-                                        video.set_visible(true);
-                                        webview.set_transparent(true);
                                     }
                                     "stop" => {
                                         *active_stream_url_for_ipc.borrow_mut() = None;
                                         let _ = thumbnail_tx_for_ipc
                                             .send(ThumbnailCmd::SetSource(None));
-                                        video.set_playing(false);
-                                        video.set_visible(false);
-                                        webview.set_transparent(false);
                                     }
                                     _ => {}
                                 }
@@ -1306,19 +1297,6 @@ impl ApplicationImpl for Application {
         webview.load_uri(&startup_url);
 
         window.present();
-
-        gtk::glib::idle_add_local_once(clone!(
-            #[weak]
-            video,
-            #[weak]
-            webview,
-            move || {
-                if !video.is_playing() {
-                    video.set_visible(false);
-                    webview.set_transparent(false);
-                }
-            }
-        ));
 
         *self.tray.borrow_mut() = Some(tray);
         *self.mpris.borrow_mut() = Some(mpris);

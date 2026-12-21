@@ -3,11 +3,9 @@ type RawMpvListener = (action: string, payload: any) => void;
 
 const propListeners = new Map<string, Set<MpvPropCallback>>();
 const observedInSession = new Set<string>();
-const extraObservedProps = new Set<string>();
 const rawListeners = new Set<RawMpvListener>();
 
 let initialized = false;
-let needsReobserve = false;
 
 function postMpvIpc(args: any[]): void {
     try {
@@ -24,23 +22,9 @@ function postMpvIpc(args: any[]): void {
 
 export function ensureObservedProp(prop: string): void {
     if (typeof prop !== 'string' || !prop) return;
-    extraObservedProps.add(prop);
     if (!observedInSession.has(prop)) {
         observedInSession.add(prop);
         postMpvIpc(['mpv-observe-prop', prop]);
-    }
-}
-
-function reobserveActiveProps(): void {
-    const toObserve = new Set<string>([
-        ...propListeners.keys(),
-        ...extraObservedProps
-    ]);
-    for (const prop of toObserve) {
-        if (!observedInSession.has(prop)) {
-            observedInSession.add(prop);
-            postMpvIpc(['mpv-observe-prop', prop]);
-        }
     }
 }
 
@@ -68,11 +52,6 @@ export function setupMpvApi(): void {
 
             const [action, payload] = msg.args;
             if (action === 'mpv-prop-change' && payload && typeof payload.name === 'string') {
-                if (needsReobserve) {
-                    needsReobserve = false;
-                    reobserveActiveProps();
-                }
-
                 const listeners = propListeners.get(payload.name);
                 if (listeners && listeners.size > 0) {
                     for (const cb of Array.from(listeners)) {
@@ -92,8 +71,6 @@ export function setupMpvApi(): void {
                     }
                 }
             } else if (action === 'mpv-event-ended') {
-                observedInSession.clear();
-                needsReobserve = true;
                 for (const fn of Array.from(rawListeners)) {
                     try {
                         fn('mpv-event-ended', payload || {});

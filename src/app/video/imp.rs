@@ -7,17 +7,18 @@ use gtk::{
     subclass::prelude::*,
 };
 use libmpv2::{
-    Error, Format, Mpv, SetData,
-    events::{Event, PropertyData},
+    EndFileReason, Format, Mpv, SetData,
+    events::mpv_event_id,
     mpv_end_file_reason,
     render::{OpenGLInitParams, RenderContext, RenderParam, RenderParamApiType},
 };
 use shellexpand::tilde;
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::HashMap,
     env,
-    os::raw::c_void,
+    ffi::CStr,
+    os::raw::{c_char, c_int, c_void},
     sync::OnceLock,
 };
 use tracing::{error, warn};
@@ -74,6 +75,211 @@ impl PropertyObserverRegistry {
             .get(name)
             .is_some_and(|&id| id == reply_userdata)
     }
+
+    fn is_observed(&self, name: &str) -> bool {
+        self.observers.contains_key(name)
+    }
+}
+
+enum MpvEvent {
+    StartFile {
+        playlist_entry_id: i64,
+    },
+    FileLoaded,
+    PlaybackRestart,
+    PropertyChange {
+        name: String,
+        value: Option<Variant>,
+        reply_userdata: u64,
+    },
+    EndFile {
+        reason: EndFileReason,
+        error: i32,
+        playlist_entry_id: i64,
+    },
+    Error(i32),
+    Other,
+}
+
+fn poll_mpv_event(mpv: &Mpv, timeout: f64) -> Option<MpvEvent> {
+    // SAFETY: `mpv.ctx` is a valid libmpv handle and the returned pointer remains valid
+    // until the next `mpv_wait_event` call on this handle (enforced by the `&Mpv` borrow).
+    let event = unsafe { *libmpv2_sys::mpv_wait_event(mpv.ctx.as_ptr(), timeout) };
+    if event.event_id == mpv_event_id::None {
+        return None;
+    }
+
+    match event.event_id {
+        mpv_event_id::StartFile => {
+            let start_file = unsafe { *(event.data as *const libmpv2_sys::mpv_event_start_file) };
+            Some(MpvEvent::StartFile {
+                playlist_entry_id: start_file.playlist_entry_id,
+            })
+        }
+        mpv_event_id::FileLoaded => Some(MpvEvent::FileLoaded),
+        mpv_event_id::PlaybackRestart => Some(MpvEvent::PlaybackRestart),
+        mpv_event_id::PropertyChange => {
+            if event.error < 0 {
+                return Some(MpvEvent::Error(event.error));
+            }
+            let prop = unsafe { *(event.data as *const libmpv2_sys::mpv_event_property) };
+            if prop.name.is_null() {
+                return Some(MpvEvent::Other);
+            }
+            let Ok(name) = (unsafe { CStr::from_ptr(prop.name) }).to_str() else {
+                return Some(MpvEvent::Other);
+            };
+            let name = name.to_owned();
+            let value = if prop.data.is_null() {
+                None
+            } else {
+                unsafe {
+                    match prop.format {
+                        libmpv2_sys::mpv_format_MPV_FORMAT_STRING => {
+                            let ptr = *(prop.data as *const *const c_char);
+                            if ptr.is_null() {
+                                None
+                            } else {
+                                CStr::from_ptr(ptr).to_str().ok().map(ToVariant::to_variant)
+                            }
+                        }
+                        libmpv2_sys::mpv_format_MPV_FORMAT_FLAG => {
+                            Some((*(prop.data as *const c_int) != 0).to_variant())
+                        }
+                        libmpv2_sys::mpv_format_MPV_FORMAT_DOUBLE => {
+                            Some((*(prop.data as *const f64)).to_variant())
+                        }
+                        _ => None,
+                    }
+                }
+            };
+            Some(MpvEvent::PropertyChange {
+                name,
+                value,
+                reply_userdata: event.reply_userdata,
+            })
+        }
+        mpv_event_id::EndFile => {
+            let end_file = unsafe { *(event.data as *const libmpv2_sys::mpv_event_end_file) };
+            Some(MpvEvent::EndFile {
+                reason: end_file.reason as _,
+                error: end_file.error,
+                playlist_entry_id: end_file.playlist_entry_id,
+            })
+        }
+        _ if event.error < 0 => Some(MpvEvent::Error(event.error)),
+        _ => Some(MpvEvent::Other),
+    }
+}
+
+#[derive(Default)]
+struct StreamTracker {
+    /// Minimum `playlist_entry_id` belonging to the currently requested stream.
+    /// mpv's playlist entry IDs are strictly monotonically increasing per handle,
+    /// so any StartFile/EndFile with `playlist_entry_id < min_entry_id` belongs
+    /// to an older, superseded stream and must be ignored.
+    min_entry_id: i64,
+    last_seen_entry_id: i64,
+    next_load_id: u64,
+    active_load_id: Option<u64>,
+    stopping: bool,
+    active_started: bool,
+    file_loaded: bool,
+    video_ready_emitted: bool,
+}
+
+impl StreamTracker {
+    fn on_loadfile_replace(&mut self, entry_id: Option<i64>) -> u64 {
+        let load_id = self.next_load_id.saturating_add(1).max(1);
+        self.next_load_id = load_id;
+        let floor = entry_id.unwrap_or_else(|| self.last_seen_entry_id.saturating_add(1));
+        self.min_entry_id = self.min_entry_id.max(floor);
+        self.active_load_id = Some(load_id);
+        self.stopping = false;
+        self.active_started = false;
+        self.file_loaded = false;
+        self.video_ready_emitted = false;
+        load_id
+    }
+
+    fn on_stop(&mut self) {
+        self.stopping = true;
+        self.active_load_id = None;
+        self.active_started = false;
+        self.file_loaded = false;
+        self.video_ready_emitted = false;
+    }
+
+    fn on_start_file(&mut self, playlist_entry_id: i64) -> bool {
+        self.last_seen_entry_id = self.last_seen_entry_id.max(playlist_entry_id);
+        if playlist_entry_id < self.min_entry_id || self.stopping {
+            return false;
+        }
+        self.active_started = true;
+        self.file_loaded = false;
+        self.video_ready_emitted = false;
+        true
+    }
+
+    fn on_file_loaded(&mut self) {
+        if self.active_started && !self.stopping {
+            self.file_loaded = true;
+        }
+    }
+
+    fn on_playback_restart(&mut self) -> Option<u64> {
+        if self.active_started && self.file_loaded && !self.stopping && !self.video_ready_emitted {
+            self.video_ready_emitted = true;
+            self.active_load_id
+        } else {
+            None
+        }
+    }
+
+    fn on_end_file(
+        &mut self,
+        reason: EndFileReason,
+        error: i32,
+        playlist_entry_id: i64,
+    ) -> Option<&'static str> {
+        self.last_seen_entry_id = self.last_seen_entry_id.max(playlist_entry_id);
+        if playlist_entry_id < self.min_entry_id {
+            return None;
+        }
+
+        let was_stopping = self.stopping;
+        self.active_started = false;
+        self.file_loaded = false;
+        self.video_ready_emitted = false;
+
+        // Playlist/HLS/HTTP redirects emit EndFile(Redirect) right
+        // before StartFile for the resolved media entry; playback
+        // has not ended and `active_load_id` remains valid.
+        if reason == mpv_end_file_reason::Redirect {
+            return None;
+        }
+
+        self.stopping = false;
+        self.active_load_id = None;
+
+        // Aborting a connecting stream via `stop` can produce EndFile(Error);
+        // report it as "stop" so a newly mounted ShellVideo never flashes a critical error.
+        if was_stopping {
+            return Some("stop");
+        }
+
+        if error < 0 || reason == mpv_end_file_reason::Error {
+            return Some("error");
+        }
+
+        let reason = match reason {
+            mpv_end_file_reason::Eof => "eof",
+            mpv_end_file_reason::Stop => "stop",
+            mpv_end_file_reason::Quit => "quit",
+            _ => "other",
+        };
+        Some(reason)
+    }
 }
 
 #[derive(Properties)]
@@ -82,9 +288,7 @@ pub struct Video {
     mpv: RefCell<Mpv>,
     render_context: RefCell<Option<RenderContext>>,
     observed_properties: RefCell<PropertyObserverRegistry>,
-    file_loaded: Cell<bool>,
-    video_ready_emitted: Cell<bool>,
-    pub(super) is_playing: Cell<bool>,
+    stream_tracker: RefCell<StreamTracker>,
 }
 
 impl Default for Video {
@@ -133,31 +337,79 @@ impl Default for Video {
             mpv: RefCell::new(mpv),
             render_context: Default::default(),
             observed_properties: RefCell::new(PropertyObserverRegistry::default()),
-            file_loaded: Cell::new(false),
-            video_ready_emitted: Cell::new(false),
-            is_playing: Cell::new(false),
+            stream_tracker: RefCell::new(StreamTracker::default()),
         }
     }
 }
 
 impl Video {
-    fn on_event<T: Fn(Event)>(&self, callback: T) {
-        while let Some(result) = self.mpv.borrow().wait_event(0.0) {
-            match result {
-                Ok(event) => callback(event),
-                Err(Error::Raw(e)) => {
-                    error!("MPV errored with: {e}");
-                    self.obj()
-                        .emit_by_name::<()>("playback-ended", &[&"error".to_string()]);
+    fn on_event<T: Fn(MpvEvent)>(&self, callback: T) {
+        loop {
+            let event = poll_mpv_event(&self.mpv.borrow(), 0.0);
+            let Some(event) = event else {
+                break;
+            };
+            callback(event);
+        }
+    }
+
+    fn sync_buffering_properties(&self) {
+        let updates = {
+            let observed = self.observed_properties.borrow();
+            let mpv = self.mpv.borrow();
+            let mut vals = Vec::with_capacity(2);
+            for name in ["seeking", "paused-for-cache"] {
+                if observed.is_observed(name) {
+                    let val = mpv.get_property::<bool>(name).unwrap_or(false);
+                    vals.push((name, val));
                 }
-                Err(e) => error!("Failed to wait for event: {e}"),
             }
+            vals
+        };
+
+        // Emit `false` before `true` so Stremio Web's shared `s.buffering` flag
+        // ends up `true` iff at least one property is actually `true`.
+        for (name, val) in updates.iter().filter(|(_, v)| !*v) {
+            self.obj()
+                .emit_by_name::<()>("property-changed", &[name, &val.to_variant()]);
+        }
+        for (name, val) in updates.iter().filter(|(_, v)| *v) {
+            self.obj()
+                .emit_by_name::<()>("property-changed", &[name, &val.to_variant()]);
         }
     }
 
     pub fn send_command(&self, name: &str, args: &[&str]) {
-        if let Err(e) = self.mpv.borrow().command(name, args) {
-            error!("Failed to send command {name}: {e}");
+        let mut emit_video_ready_false = None;
+        let mut needs_queue_render = false;
+        {
+            let mpv = self.mpv.borrow();
+            if let Err(e) = mpv.command(name, args) {
+                error!("Failed to send command {name}: {e}");
+                return;
+            }
+
+            let is_replace_load =
+                name == "loadfile" && args.get(1).is_none_or(|mode| *mode == "replace");
+            if name == "stop" {
+                self.stream_tracker.borrow_mut().on_stop();
+                needs_queue_render = true;
+            } else if is_replace_load {
+                let entry_id = mpv.get_property::<i64>("playlist/0/id").ok();
+                let load_id = self
+                    .stream_tracker
+                    .borrow_mut()
+                    .on_loadfile_replace(entry_id);
+                emit_video_ready_false = Some(load_id);
+            }
+        }
+
+        if needs_queue_render {
+            self.obj().queue_render();
+        }
+        if let Some(load_id) = emit_video_ready_false {
+            self.obj()
+                .emit_by_name::<()>("video-ready", &[&load_id, &false]);
         }
     }
 
@@ -353,7 +605,9 @@ impl ObjectImpl for Video {
                     .param_types([str::static_type(), Variant::static_type()])
                     .build(),
                 Signal::builder("playback-started").build(),
-                Signal::builder("video-ready").build(),
+                Signal::builder("video-ready")
+                    .param_types([u64::static_type(), bool::static_type()])
+                    .build(),
                 Signal::builder("playback-ended")
                     .param_types([str::static_type()])
                     .build(),
@@ -386,48 +640,46 @@ impl WidgetImpl for Video {
                     while let Ok(event) = receiver.recv_async().await {
                         match event {
                             EventCallback::Render => {
-                                if video.is_playing.get() || object.is_visible() {
-                                    object.queue_render();
-                                }
+                                object.queue_render();
                             }
                             EventCallback::Events => {
                                 video.on_event(|event| match event {
-                                    Event::StartFile => {
-                                        video.file_loaded.set(false);
-                                        video.video_ready_emitted.set(false);
-                                        video.is_playing.set(true);
-                                        object.emit_by_name::<()>("playback-started", &[]);
-                                    }
-                                    Event::FileLoaded => {
-                                        video.file_loaded.set(true);
-                                    }
-                                    Event::PlaybackRestart => {
-                                        if video.file_loaded.get()
-                                            && !video.video_ready_emitted.get()
+                                    MpvEvent::StartFile { playlist_entry_id } => {
+                                        if video
+                                            .stream_tracker
+                                            .borrow_mut()
+                                            .on_start_file(playlist_entry_id)
                                         {
-                                            video.video_ready_emitted.set(true);
-                                            object.emit_by_name::<()>("video-ready", &[]);
+                                            object.emit_by_name::<()>("playback-started", &[]);
                                         }
                                     }
-                                    Event::PropertyChange {
+                                    MpvEvent::FileLoaded => {
+                                        video.stream_tracker.borrow_mut().on_file_loaded();
+                                    }
+                                    MpvEvent::PlaybackRestart => {
+                                        if let Some(load_id) =
+                                            video.stream_tracker.borrow_mut().on_playback_restart()
+                                        {
+                                            video.sync_buffering_properties();
+                                            object.emit_by_name::<()>(
+                                                "video-ready",
+                                                &[&load_id, &true],
+                                            );
+                                            object.queue_render();
+                                        }
+                                    }
+                                    MpvEvent::PropertyChange {
                                         name,
-                                        change,
+                                        value,
                                         reply_userdata,
                                     } => {
                                         let is_current = video
                                             .observed_properties
                                             .borrow()
-                                            .is_current(name, reply_userdata);
+                                            .is_current(&name, reply_userdata);
                                         if !is_current {
                                             return;
                                         }
-
-                                        let value = match change {
-                                            PropertyData::Str(v) => Some(v.to_variant()),
-                                            PropertyData::Flag(v) => Some(v.to_variant()),
-                                            PropertyData::Double(v) => Some(v.to_variant()),
-                                            _ => None,
-                                        };
 
                                         if let Some(value) = value {
                                             object.emit_by_name::<()>(
@@ -436,29 +688,30 @@ impl WidgetImpl for Video {
                                             );
                                         }
                                     }
-                                    Event::EndFile(reason) => {
-                                        video.file_loaded.set(false);
-                                        video.video_ready_emitted.set(false);
-
-                                        // Playlist/HLS/HTTP redirects emit EndFile(Redirect) right
-                                        // before StartFile for the resolved media entry; playback
-                                        // has not ended.
-                                        if reason == mpv_end_file_reason::Redirect {
-                                            return;
+                                    MpvEvent::EndFile {
+                                        reason,
+                                        error,
+                                        playlist_entry_id,
+                                    } => {
+                                        if error < 0 {
+                                            error!("MPV ended file {playlist_entry_id} with error: {error}");
                                         }
-
-                                        video.is_playing.set(false);
-                                        let reason = match reason {
-                                            mpv_end_file_reason::Eof => "eof".to_string(),
-                                            mpv_end_file_reason::Stop => "stop".to_string(),
-                                            mpv_end_file_reason::Error => "error".to_string(),
-                                            mpv_end_file_reason::Quit => "quit".to_string(),
-                                            _ => "other".to_string(),
-                                        };
-
-                                        object.emit_by_name::<()>("playback-ended", &[&reason]);
+                                        if let Some(reason) = video
+                                            .stream_tracker
+                                            .borrow_mut()
+                                            .on_end_file(reason, error, playlist_entry_id)
+                                        {
+                                            object.queue_render();
+                                            object.emit_by_name::<()>(
+                                                "playback-ended",
+                                                &[&reason.to_string()],
+                                            );
+                                        }
                                     }
-                                    _ => {}
+                                    MpvEvent::Error(e) => {
+                                        error!("MPV errored with: {e}");
+                                    }
+                                    MpvEvent::Other => {}
                                 });
                             }
                         }
@@ -539,6 +792,7 @@ impl GLAreaImpl for Video {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use libmpv2::events::{Event, PropertyData};
 
     fn test_mpv() -> Mpv {
         gettextrs::setlocale(gettextrs::LocaleCategory::LcNumeric, "C")
@@ -643,5 +897,168 @@ mod tests {
             }
         }
         assert!(saw_volume);
+    }
+
+    fn loadfile_replace(mpv: &Mpv, tracker: &mut StreamTracker, target: &str) -> (i64, u64) {
+        mpv.command("loadfile", &[target]).unwrap();
+        let entry_id = mpv.get_property::<i64>("playlist/0/id").unwrap();
+        let load_id = tracker.on_loadfile_replace(Some(entry_id));
+        (entry_id, load_id)
+    }
+
+    fn drain_tracked_events(mpv: &Mpv, tracker: &mut StreamTracker) -> Vec<String> {
+        let mut emitted = Vec::new();
+        while let Some(event) = poll_mpv_event(mpv, 0.2) {
+            match event {
+                MpvEvent::StartFile { playlist_entry_id } => {
+                    if tracker.on_start_file(playlist_entry_id) {
+                        emitted.push(format!("start:{playlist_entry_id}"));
+                    }
+                }
+                MpvEvent::FileLoaded => {
+                    tracker.on_file_loaded();
+                }
+                MpvEvent::PlaybackRestart => {
+                    if let Some(load_id) = tracker.on_playback_restart() {
+                        emitted.push(format!("ready:{load_id}"));
+                    }
+                }
+                MpvEvent::EndFile {
+                    reason,
+                    error,
+                    playlist_entry_id,
+                } => {
+                    if let Some(reason) = tracker.on_end_file(reason, error, playlist_entry_id) {
+                        emitted.push(format!("end:{playlist_entry_id}:{reason}"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        emitted
+    }
+
+    #[test]
+    fn rapid_loadfile_replace_ignores_superseded_and_reports_final_end() {
+        let mpv = test_mpv();
+        let mut tracker = StreamTracker::default();
+
+        // Rapidly switch between three streams without draining events in between.
+        let (id1, _) = loadfile_replace(&mpv, &mut tracker, "/nonexistent/stream_1.mkv");
+        let (id2, _) = loadfile_replace(&mpv, &mut tracker, "/nonexistent/stream_2.mkv");
+        let (id3, _) = loadfile_replace(&mpv, &mut tracker, "/nonexistent/stream_3.mkv");
+        assert!(id1 < id2 && id2 < id3);
+
+        let emitted = drain_tracked_events(&mpv, &mut tracker);
+        assert_eq!(
+            emitted,
+            vec![format!("start:{id3}"), format!("end:{id3}:error")]
+        );
+    }
+
+    #[test]
+    fn stop_then_loadfile_suppresses_stale_start_and_stop_events() {
+        let mpv = test_mpv();
+        let mut tracker = StreamTracker::default();
+
+        // Start a synthetic long-running stream (lavfi color source) so mpv queues StartFile(id1).
+        let (id1, _) = loadfile_replace(&mpv, &mut tracker, "av://lavfi:color=c=black:s=64x64:d=5");
+        // Give mpv's core a moment to start entry 1 and queue StartFile(id1) without draining it.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        // Simulate rapid stream switch: stop + loadfile(new stream) before events are drained.
+        mpv.command("stop", &[]).unwrap();
+        tracker.on_stop();
+        let (id2, _) = loadfile_replace(&mpv, &mut tracker, "/nonexistent/stream_next.mkv");
+        assert!(id2 > id1);
+
+        let emitted = drain_tracked_events(&mpv, &mut tracker);
+        assert_eq!(
+            emitted,
+            vec![format!("start:{id2}"), format!("end:{id2}:error")]
+        );
+    }
+
+    #[test]
+    fn normal_stop_without_replacement_still_emits_stop() {
+        let mpv = test_mpv();
+        let mut tracker = StreamTracker::default();
+
+        let (id1, _) = loadfile_replace(&mpv, &mut tracker, "av://lavfi:color=c=black:s=64x64:d=5");
+        // Wait until entry 1 has started.
+        let mut started = false;
+        while let Some(event) = poll_mpv_event(&mpv, 0.2) {
+            if let MpvEvent::StartFile { playlist_entry_id } = event
+                && tracker.on_start_file(playlist_entry_id)
+            {
+                assert_eq!(playlist_entry_id, id1);
+                started = true;
+                break;
+            }
+        }
+        assert!(started);
+
+        mpv.command("stop", &[]).unwrap();
+        tracker.on_stop();
+        let emitted = drain_tracked_events(&mpv, &mut tracker);
+        assert_eq!(emitted, vec![format!("end:{id1}:stop")]);
+    }
+
+    #[test]
+    fn instant_stream_emits_video_ready_with_matching_load_id() {
+        let mpv = test_mpv();
+        let mut tracker = StreamTracker::default();
+
+        let (id1, load_id_1) =
+            loadfile_replace(&mpv, &mut tracker, "av://lavfi:color=c=black:s=64x64:d=5");
+        let emitted_first = drain_tracked_events(&mpv, &mut tracker);
+        assert_eq!(
+            emitted_first,
+            vec![format!("start:{id1}"), format!("ready:{load_id_1}")]
+        );
+
+        let (id2, load_id_2) =
+            loadfile_replace(&mpv, &mut tracker, "av://lavfi:color=c=blue:s=64x64:d=5");
+        let (id3, load_id_3) =
+            loadfile_replace(&mpv, &mut tracker, "av://lavfi:color=c=green:s=64x64:d=5");
+        assert!(id1 < id2 && id2 < id3);
+        assert!(load_id_1 < load_id_2 && load_id_2 < load_id_3);
+
+        let emitted_switch = drain_tracked_events(&mpv, &mut tracker);
+        assert_eq!(
+            emitted_switch,
+            vec![format!("start:{id3}"), format!("ready:{load_id_3}")]
+        );
+    }
+
+    #[test]
+    fn stop_suppresses_stale_ready_and_maps_aborted_error_to_stop() {
+        let mut tracker = StreamTracker::default();
+
+        let _load_id = tracker.on_loadfile_replace(Some(10));
+        tracker.on_stop();
+
+        assert!(!tracker.on_start_file(10));
+        tracker.on_file_loaded();
+        assert_eq!(tracker.on_playback_restart(), None);
+        assert_eq!(
+            tracker.on_end_file(mpv_end_file_reason::Error, -1, 10),
+            Some("stop")
+        );
+    }
+
+    #[test]
+    fn redirect_preserves_active_load_id_until_target_is_ready() {
+        let mut tracker = StreamTracker::default();
+
+        let load_id = tracker.on_loadfile_replace(Some(1));
+        assert!(tracker.on_start_file(1));
+        assert_eq!(
+            tracker.on_end_file(mpv_end_file_reason::Redirect, 0, 1),
+            None
+        );
+        assert!(tracker.on_start_file(2));
+        tracker.on_file_loaded();
+        assert_eq!(tracker.on_playback_restart(), Some(load_id));
     }
 }

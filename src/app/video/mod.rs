@@ -183,12 +183,12 @@ impl Video {
         );
     }
 
-    pub fn connect_video_ready<T: Fn() + 'static>(&self, callback: T) {
+    pub fn connect_video_ready<T: Fn(u64, bool) + 'static>(&self, callback: T) {
         self.connect_closure(
             "video-ready",
             false,
-            closure_local!(move |_: Video| {
-                callback();
+            closure_local!(move |_: Video, load_id: u64, ready: bool| {
+                callback(load_id, ready);
             }),
         );
     }
@@ -269,14 +269,6 @@ impl Video {
 
     pub fn get_playback_stats(&self) -> PlaybackStats {
         self.imp().get_playback_stats()
-    }
-
-    pub fn is_playing(&self) -> bool {
-        self.imp().is_playing.get()
-    }
-
-    pub fn set_playing(&self, playing: bool) {
-        self.imp().is_playing.set(playing);
     }
 }
 

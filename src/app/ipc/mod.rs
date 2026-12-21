@@ -59,4 +59,18 @@ mod tests {
             ))))
         );
     }
+
+    #[test]
+    fn test_create_response_mpv_video_ready() {
+        for ready in [false, true] {
+            let json = create_response(IpcEvent::Mpv(IpcEventMpv::VideoReady((42, ready))));
+            let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(value["type"], 1);
+            assert_eq!(value["object"], "transport");
+            assert_eq!(
+                value["args"],
+                serde_json::json!(["mpv-event-video-ready", { "loadId": 42, "ready": ready }])
+            );
+        }
+    }
 }

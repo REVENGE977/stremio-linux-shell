@@ -9,6 +9,7 @@ pub enum IpcEventMpv {
     Command((String, Vec<String>)),
     Set((String, Value)),
     Change((String, Value)),
+    VideoReady((u64, bool)),
     Ended((String, Option<String>)),
 }
 
