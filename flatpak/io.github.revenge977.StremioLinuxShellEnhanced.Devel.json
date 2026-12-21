@@ -65,11 +65,10 @@
             },
             "build-commands": [
                 "cargo --offline fetch --manifest-path Cargo.toml --verbose",
-                "cargo --offline build --features=offline-build --verbose"
+                "cargo --offline build --verbose"
             ],
             "post-install": [
                 "install -Dm755 target/debug/stremio-linux-shell-enhanced /app/libexec/stremio/stremio",
-                "install -Dm644 server.js -t /app/libexec/stremio",
                 "install -Dm755 data/stremio.sh /app/bin/stremio",
                 "mkdir -p /app/etc/fonts",
                 "sh data/fonts-conf.sh > /app/etc/fonts/stremio.conf",
@@ -93,8 +92,7 @@
                     "type": "dir",
                     "path": "../"
                 },
-                "cargo-sources.json",
-                "server-source.json"
+                "cargo-sources.json"
             ],
             "modules": [
                 {
