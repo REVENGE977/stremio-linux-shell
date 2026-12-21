@@ -69,6 +69,7 @@ struct EnhancedActionContext<'a> {
     server: &'a Option<Rc<RefCell<crate::server::Server>>>,
     thumbnail_tx: &'a flume::Sender<ThumbnailCmd>,
     active_stream_url: &'a Rc<RefCell<Option<String>>>,
+    discord: &'a Rc<Discord>,
     dev_mode: bool,
 }
 
@@ -85,6 +86,7 @@ fn handle_enhanced_action(
         server,
         thumbnail_tx,
         active_stream_url,
+        discord,
         dev_mode,
     } = ctx;
     match action {
@@ -365,6 +367,192 @@ fn handle_enhanced_action(
                 );
                 webview.evaluate_javascript(&script);
             }
+        }
+        crate::app::enhanced::EnhancedAction::SetThumbnailPrecache { enabled } => {
+            let mut mgr = enhanced.borrow_mut();
+            mgr.set_thumbnail_precache(enabled);
+            let _ = thumbnail_tx.send(ThumbnailCmd::SetPrecache(enabled));
+            let running = is_server_running(server);
+            let data = mgr.ui_data(running);
+            if let Ok(json) = serde_json::to_string(&data) {
+                let script = format!(
+                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
+                );
+                webview.evaluate_javascript(&script);
+            }
+        }
+        crate::app::enhanced::EnhancedAction::SetThumbnailPreviewSize { size } => {
+            let mut mgr = enhanced.borrow_mut();
+            mgr.set_thumbnail_preview_size(size);
+            let _ = thumbnail_tx.send(ThumbnailCmd::SetPreviewSize(size));
+            let running = is_server_running(server);
+            let data = mgr.ui_data(running);
+            if let Ok(json) = serde_json::to_string(&data) {
+                let script = format!(
+                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
+                );
+                webview.evaluate_javascript(&script);
+            }
+        }
+        crate::app::enhanced::EnhancedAction::SetDiscordRpc { enabled } => {
+            let mut mgr = enhanced.borrow_mut();
+            mgr.set_discord_rpc(enabled);
+            if !enabled {
+                discord.clear_activity();
+                discord.disconnect();
+                let message =
+                    ipc::create_response(IpcEvent::Discord(IpcEventDiscord::Status(false)));
+                webview.send(&message);
+            } else {
+                discord.connect();
+            }
+            let running = is_server_running(server);
+            let data = mgr.ui_data(running);
+            if let Ok(json) = serde_json::to_string(&data) {
+                let script = format!(
+                    "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
+                );
+                webview.evaluate_javascript(&script);
+            }
+        }
+        crate::app::enhanced::EnhancedAction::ExportSettings {
+            id,
+            plugin_settings,
+        } => {
+            let export_res = enhanced
+                .borrow()
+                .build_export_json(plugin_settings.as_ref());
+            let choose_file = window.choose_export_backup_file();
+            let webview = webview.clone();
+            spawn_local!(async move {
+                let payload = match export_res {
+                    Ok(json_str) => match choose_file.await {
+                        Some(path) => match std::fs::write(&path, json_str) {
+                            Ok(()) => serde_json::json!({
+                                "ok": true,
+                                "path": path.to_string_lossy().to_string(),
+                            }),
+                            Err(e) => serde_json::json!({
+                                "ok": false,
+                                "error": e.to_string(),
+                            }),
+                        },
+                        None => serde_json::json!({
+                            "ok": false,
+                            "cancelled": true,
+                        }),
+                    },
+                    Err(e) => serde_json::json!({
+                        "ok": false,
+                        "error": e,
+                    }),
+                };
+                if let (Ok(id_json), Ok(payload_json)) =
+                    (serde_json::to_string(&id), serde_json::to_string(&payload))
+                {
+                    let script = format!(
+                        "window.__receiveExportSettingsResult && window.__receiveExportSettingsResult({id_json}, {payload_json});"
+                    );
+                    webview.evaluate_javascript(&script);
+                }
+            });
+        }
+        crate::app::enhanced::EnhancedAction::ImportSettings { id } => {
+            let choose_file = window.choose_import_backup_file();
+            let webview = webview.clone();
+            let video = video.clone();
+            let enhanced = enhanced.clone();
+            let server = server.clone();
+            let thumbnail_tx = thumbnail_tx.clone();
+            let active_stream_url = active_stream_url.clone();
+            let discord = discord.clone();
+            spawn_local!(async move {
+                let payload = match choose_file.await {
+                    Some(path) => match std::fs::read_to_string(&path) {
+                        Ok(raw_json) => {
+                            let mut mgr = enhanced.borrow_mut();
+                            match mgr.import_settings_json(&raw_json) {
+                                Ok(plugin_settings) => {
+                                    let css = mgr.active_theme().map(|t| t.content.clone());
+                                    webview.set_theme_css(css.as_deref());
+                                    let running = is_server_running(&server);
+                                    let data = mgr.ui_data(running);
+                                    if let Ok(json) = serde_json::to_string(&data) {
+                                        let script = format!(
+                                            "window.__receiveEnhancedData && window.__receiveEnhancedData({json});"
+                                        );
+                                        webview.evaluate_javascript(&script);
+                                    }
+
+                                    let thumb_enabled = mgr.settings.thumbnail_preview;
+                                    let thumb_precache = mgr.settings.thumbnail_precache;
+                                    let thumb_size = mgr.settings.thumbnail_preview_size;
+                                    let discord_enabled = mgr.settings.discord_rpc;
+                                    let shader_paths = if mgr.settings.shader_preset != "off" {
+                                        crate::app::enhanced::shaders::resolve_preset_paths(
+                                            &mgr.shaders_dir,
+                                            &mgr.settings.shader_preset,
+                                        )
+                                    } else {
+                                        Vec::new()
+                                    };
+                                    drop(mgr);
+
+                                    video.set_glsl_shaders(&shader_paths);
+                                    let _ =
+                                        thumbnail_tx.send(ThumbnailCmd::SetPreviewSize(thumb_size));
+                                    let _ = thumbnail_tx
+                                        .send(ThumbnailCmd::SetPrecache(thumb_precache));
+                                    let _ =
+                                        thumbnail_tx.send(ThumbnailCmd::SetEnabled(thumb_enabled));
+                                    if thumb_enabled
+                                        && let Some(url) = active_stream_url.borrow().clone()
+                                    {
+                                        let _ =
+                                            thumbnail_tx.send(ThumbnailCmd::SetSource(Some(url)));
+                                    }
+
+                                    if !discord_enabled {
+                                        discord.clear_activity();
+                                        discord.disconnect();
+                                        let message = ipc::create_response(IpcEvent::Discord(
+                                            IpcEventDiscord::Status(false),
+                                        ));
+                                        webview.send(&message);
+                                    } else {
+                                        discord.connect();
+                                    }
+
+                                    serde_json::json!({
+                                        "ok": true,
+                                        "pluginSettings": plugin_settings,
+                                    })
+                                }
+                                Err(e) => serde_json::json!({
+                                    "ok": false,
+                                    "error": e,
+                                }),
+                            }
+                        }
+                        Err(e) => serde_json::json!({
+                            "ok": false,
+                            "error": e.to_string(),
+                        }),
+                    },
+                    None => serde_json::json!({
+                        "ok": false,
+                        "cancelled": true,
+                    }),
+                };
+                if let (Ok(id_json), Ok(payload_json)) =
+                    (serde_json::to_string(&id), serde_json::to_string(&payload))
+                {
+                    let script = format!(
+                        "window.__receiveImportSettingsResult && window.__receiveImportSettingsResult({id_json}, {payload_json});"
+                    );
+                    webview.evaluate_javascript(&script);
+                }
+            });
         }
         crate::app::enhanced::EnhancedAction::SetShellPreference { key, value } => {
             let settings = gtk::gio::Settings::new(crate::app::config::APP_ID);
@@ -666,7 +854,7 @@ impl ApplicationImpl for Application {
         let tray = Tray::default();
         let video = Video::default();
         let mpris = Mpris::default();
-        let discord = Discord::new();
+        let discord = Rc::new(Discord::new());
 
         let startup_url = self.startup_url.borrow();
         let dev_mode = self.dev_mode.get();
@@ -754,9 +942,20 @@ impl ApplicationImpl for Application {
         window.add_controller(key_controller);
 
         let (thumb_script_tx, thumb_script_rx) = flume::unbounded::<String>();
-        let initial_thumb_enabled = enhanced.borrow().settings.thumbnail_preview;
-        let (thumbnail_tx, _thumbnail_handle) =
-            spawn_thumbnail_worker(thumb_script_tx, initial_thumb_enabled);
+        let (initial_thumb_enabled, initial_thumb_precache, initial_thumb_size) = {
+            let mgr = enhanced.borrow();
+            (
+                mgr.settings.thumbnail_preview,
+                mgr.settings.thumbnail_precache,
+                mgr.settings.thumbnail_preview_size,
+            )
+        };
+        let (thumbnail_tx, _thumbnail_handle) = spawn_thumbnail_worker(
+            thumb_script_tx,
+            initial_thumb_enabled,
+            initial_thumb_precache,
+            initial_thumb_size,
+        );
         let active_stream_url: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
         spawn_local!(clone!(
@@ -849,6 +1048,8 @@ impl ApplicationImpl for Application {
         let server_for_ipc = self.server.borrow().clone();
         let thumbnail_tx_for_ipc = thumbnail_tx.clone();
         let active_stream_url_for_ipc = active_stream_url.clone();
+        let discord_for_ipc = discord.clone();
+        let discord_for_enhanced_ipc = discord.clone();
         let dev_mode_for_ipc = dev_mode;
         webview.connect_ipc(clone!(
             #[weak]
@@ -873,6 +1074,7 @@ impl ApplicationImpl for Application {
                             server: &server_for_ipc,
                             thumbnail_tx: &thumbnail_tx_for_ipc,
                             active_stream_url: &active_stream_url_for_ipc,
+                            discord: &discord_for_ipc,
                             dev_mode: dev_mode_for_ipc,
                         },
                         action,
@@ -924,17 +1126,21 @@ impl ApplicationImpl for Application {
                         }
                         IpcEvent::Discord(event) => match event {
                             IpcEventDiscord::Connect => {
-                                let connected = discord.connect();
-                                let message = ipc::create_response(IpcEvent::Discord(
-                                    IpcEventDiscord::Status(connected),
-                                ));
-                                webview.send(&message);
+                                if enhanced_for_ipc.borrow().settings.discord_rpc {
+                                    let connected = discord_for_ipc.connect();
+                                    let message = ipc::create_response(IpcEvent::Discord(
+                                        IpcEventDiscord::Status(connected),
+                                    ));
+                                    webview.send(&message);
+                                }
                             }
-                            IpcEventDiscord::Disconnect => discord.disconnect(),
+                            IpcEventDiscord::Disconnect => discord_for_ipc.disconnect(),
                             IpcEventDiscord::SetActivity((details, state, image)) => {
-                                discord.set_activity(details, state, image)
+                                if enhanced_for_ipc.borrow().settings.discord_rpc {
+                                    discord_for_ipc.set_activity(details, state, image);
+                                }
                             }
-                            IpcEventDiscord::ClearActivity => discord.clear_activity(),
+                            IpcEventDiscord::ClearActivity => discord_for_ipc.clear_activity(),
                             _ => {}
                         },
                         IpcEvent::Mpv(event) => match event {
@@ -1014,6 +1220,7 @@ impl ApplicationImpl for Application {
                                 server: &server_ref,
                                 thumbnail_tx: &thumbnail_tx_ref,
                                 active_stream_url: &active_stream_url_ref,
+                                discord: &discord_for_enhanced_ipc,
                                 dev_mode: dev_mode_flag,
                             },
                             action,

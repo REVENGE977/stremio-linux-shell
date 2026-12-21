@@ -521,7 +521,7 @@
   }
 
   // src/components/theme-item/theme-item.html
-  var theme_item_default = '<div name="{{ fileName }}-box" tabindex="0" class="addon-whmdO animation-fade-in addon-container-lC5KN button-container-zVLH6" style="width: 100%; height: 100%; box-sizing: border-box; margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: 1.15rem 1.25rem; border-radius: 0.5rem; background-color: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); transition: border-color 0.2s;">\n    <div class="info-container-AdMB6" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box;">\n        <div class="name-container-qIAg8" title="{{ name }}" style="font-size: 1.15rem; font-weight: 700; color: #fff; margin-bottom: 0.2rem; word-break: break-word;">{{ name }}</div>\n        <div class="version-container-zdPyN" title="{{ version }}" style="font-size: 0.8rem; color: rgba(255, 255, 255, 0.5); margin-bottom: 0.4rem;">{{ version }}</div>\n        <div class="description-container-v7Jhe" style="font-size: 0.85rem; color: rgba(255, 255, 255, 0.7); line-height: 1.4; word-break: break-word;">\n            {{ descriptionBlock }}\n            {{ authorBlock }}\n        </div>\n    </div>\n    <div class="buttons-container-g0xXr" style="width: 100%; margin-top: auto; padding-top: 0.75rem; border-top: 1px solid rgba(255, 255, 255, 0.07); box-sizing: border-box;">\n        <div class="action-buttons-container-xMVmz" style="display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.65rem;">\n            <div tabindex="-1" class="install-button-container-yfcq5 button-container-zVLH6 theme-update-btn" style="background-color: #f5bf42; color: #16152b; display: none; cursor: pointer; user-select: none; padding: 0.5rem 1.1rem; border-radius: 0.35rem; font-weight: 700;" id="{{ fileName }}-update" title="Update available">\n                <div class="label-OnWh2" style="color: #16152b; font-weight: bold;">Update</div>\n            </div>\n\n            <div tabindex="0" id="{{ fileName }}-delete" title="Delete theme" class="button-container-zVLH6 theme-delete-btn" style="display: {{ deleteDisplay }}; cursor: pointer; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background-color: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.75); transition: background-color 0.2s, color 0.2s;">\n                <svg style="width: 1.05rem; height: 1.05rem; fill: currentcolor;" viewBox="0 0 24 24">\n                    <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"></path>\n                </svg>\n            </div>\n\n            <div tabindex="-1" class="{{ buttonClass }} button-container-zVLH6 theme-apply-btn" data-theme="{{ fileName }}" id="theme-btn-{{ fileName }}" style="cursor: pointer; user-select: none; min-width: 6.5rem; text-align: center; padding: 0.5rem 1.25rem; border-radius: 0.35rem; font-weight: 700;">\n                <div class="label-OnWh2" style="color: white; font-weight: bold;">{{ label }}</div>\n            </div>\n        </div>\n    </div>\n</div>\n';
+  var theme_item_default = '<div name="{{ fileName }}-box" tabindex="0" class="addon-whmdO animation-fade-in addon-container-lC5KN button-container-zVLH6" style="width: 100%; height: 100%; box-sizing: border-box; margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: 1.15rem 1.25rem; border-radius: 0.5rem; background-color: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); transition: border-color 0.2s;">\r\n    <div class="info-container-AdMB6" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box;">\r\n        <div class="name-container-qIAg8" title="{{ name }}" style="font-size: 1.15rem; font-weight: 700; color: #fff; margin-bottom: 0.2rem; word-break: break-word;">{{ name }}</div>\r\n        <div class="version-container-zdPyN" title="{{ version }}" style="font-size: 0.8rem; color: rgba(255, 255, 255, 0.5); margin-bottom: 0.4rem;">{{ version }}</div>\r\n        <div class="description-container-v7Jhe" style="font-size: 0.85rem; color: rgba(255, 255, 255, 0.7); line-height: 1.4; word-break: break-word;">\r\n            {{ descriptionBlock }}\r\n            {{ authorBlock }}\r\n        </div>\r\n    </div>\r\n    <div class="buttons-container-g0xXr" style="width: 100%; margin-top: auto; padding-top: 0.75rem; border-top: 1px solid rgba(255, 255, 255, 0.07); box-sizing: border-box;">\r\n        <div class="action-buttons-container-xMVmz" style="display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.65rem;">\r\n            <div tabindex="-1" class="install-button-container-yfcq5 button-container-zVLH6 theme-update-btn" style="background-color: #f5bf42; color: #16152b; display: none; cursor: pointer; user-select: none; padding: 0.5rem 1.1rem; border-radius: 0.35rem; font-weight: 700;" id="{{ fileName }}-update" title="Update available">\r\n                <div class="label-OnWh2" style="color: #16152b; font-weight: bold;">Update</div>\r\n            </div>\r\n\r\n            <div tabindex="0" id="{{ fileName }}-delete" title="Delete theme" class="button-container-zVLH6 theme-delete-btn" style="display: {{ deleteDisplay }}; cursor: pointer; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background-color: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.75); transition: background-color 0.2s, color 0.2s;">\r\n                <svg style="width: 1.05rem; height: 1.05rem; fill: currentcolor;" viewBox="0 0 24 24">\r\n                    <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"></path>\r\n                </svg>\r\n            </div>\r\n\r\n            <div tabindex="-1" class="{{ buttonClass }} button-container-zVLH6 theme-apply-btn" data-theme="{{ fileName }}" id="theme-btn-{{ fileName }}" style="cursor: pointer; user-select: none; min-width: 6.5rem; text-align: center; padding: 0.5rem 1.25rem; border-radius: 0.35rem; font-weight: 700;">\r\n                <div class="label-OnWh2" style="color: white; font-weight: bold;">{{ label }}</div>\r\n            </div>\r\n        </div>\r\n    </div>\r\n</div>\r\n';
 
   // src/utils/templateCache.ts
   var TemplateCache = class {
@@ -539,16 +539,16 @@
   };
 
   // src/components/modals/plugin-settings-modal.html
-  var plugin_settings_modal_default = '<div data-focus-lock-disabled="false" class="addon-details-modal-container-aBFaQ modal-container-OuxEF modal-container" id="{{ modalId }}" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999999; display: flex; justify-content: center; align-items: center; background-color: rgba(0, 0, 0, 0.75); box-sizing: border-box;">\n    <div class="modal-dialog-container-DZMKq" style="width: 50%; max-width: 800px; height: auto; max-height: 85vh; display: flex; flex-direction: column; background: #16152b; border-radius: 0.5rem; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.1); position: relative; box-sizing: border-box;">\n        <div class="modal-dialog-background-vZpB_"></div>\n        \n        <div tabindex="0" title="Close" class="close-button-container-cmxAp button-container-zVLH6" id="{{ modalId }}-close-x" style="position: absolute; top: 15px; right: 15px; cursor: pointer; z-index: 10; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;">\n            <svg class="icon-OYzlV" style="width: 18px; height: 18px; fill: currentcolor;" viewBox="0 0 512 512"><path d="M289.9 256l95-95c4.5-4.5 7-10.6 7.1-17 0-6.4-2.5-12.5-7-17s-10.6-7.1-17-7.1c-3.2 0-6.3.6-9.2 1.8s-5.6 3-7.8 5.2l-95 95-95-95c-3.4-3.3-7.6-5.6-12.3-6.5-4.6-.9-9.4-.4-13.8 1.4-4.4 1.8-8.1 4.9-10.8 8.8-2.6 3.9-4 8.6-4 13.3-.1 3.2.5 6.3 1.7 9.2 1.2 2.9 3 5.6 5.2 7.8l95 95-95 95c-2.8 2.8-4.8 6.2-6 10-1.1 3.8-1.3 7.8-.5 11.6.8 3.9 2.5 7.5 5 10.5 2.5 3.1 5.8 5.4 9.4 6.9 4.4 1.8 9.2 2.3 13.8 1.4 4.7-.9 8.9-3.2 12.3-6.5l95-95 95 95c3.4 3.3 7.6 5.6 12.3 6.5 4.6.9 9.4.4 13.8-1.4 4.4-1.8 8.1-4.9 10.8-8.8 2.6-3.9 4-8.6 4-13.3.1-3.2-.5-6.3-1.7-9.2-1.2-2.9-3-5.6-5.2-7.8z"></path></svg>\n        </div>\n        \n        <div class="modal-dialog-content-Xgv7Z" style="display: flex; flex-direction: column; max-height: 85vh; padding: 25px 25px 20px 25px; box-sizing: border-box; min-height: 0; flex: 1 1 auto; overflow: hidden;">\n            <div class="title-container-v2mmF" title="{{ pluginName }} Settings" style="font-size: 1.3rem; font-weight: bold; margin-bottom: 20px; color: white; flex-shrink: 0;">{{ pluginName }} Settings</div>\n            \n            <div class="body-container-H80dD" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 12px; box-sizing: border-box;">\n                <div class="addon-details-container-VdGrt" style="width: 100%; box-sizing: border-box;">\n                    <div class="section-container-N6QHW" style="width: 100%; line-height: 1.5; padding-bottom: 35px; box-sizing: border-box;">\n                        {{ settingsHtml }}\n                    </div>\n                </div>\n            </div>\n            \n            <div class="buttons-container-e_JoR" style="margin-top: 15px; display: flex; justify-content: flex-end; padding-top: 15px; border-top: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; box-sizing: border-box;">\n                <div tabindex="0" title="Close & Save" class="action-button-eprQG button-container-zVLH6 install-button-container-yfcq5" id="{{ modalId }}-close-btn" style="cursor: pointer; padding: 10px 24px; border-radius: 4px; font-weight: bold; background-color: var(--accent-color, var(--primary-accent-color, #735bf2));">\n                    <div class="label-wbfsE" style="color: white;">Close</div>\n                </div>\n            </div>\n        </div>\n    </div>\n</div>\n';
+  var plugin_settings_modal_default = '<div data-focus-lock-disabled="false" class="addon-details-modal-container-aBFaQ modal-container-OuxEF modal-container" id="{{ modalId }}" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999999; display: flex; justify-content: center; align-items: center; background-color: rgba(0, 0, 0, 0.75); box-sizing: border-box;">\r\n    <div class="modal-dialog-container-DZMKq" style="width: 50%; max-width: 800px; height: auto; max-height: 85vh; display: flex; flex-direction: column; background: #16152b; border-radius: 0.5rem; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.1); position: relative; box-sizing: border-box;">\r\n        <div class="modal-dialog-background-vZpB_"></div>\r\n        \r\n        <div tabindex="0" title="Close" class="close-button-container-cmxAp button-container-zVLH6" id="{{ modalId }}-close-x" style="position: absolute; top: 15px; right: 15px; cursor: pointer; z-index: 10; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;">\r\n            <svg class="icon-OYzlV" style="width: 18px; height: 18px; fill: currentcolor;" viewBox="0 0 512 512"><path d="M289.9 256l95-95c4.5-4.5 7-10.6 7.1-17 0-6.4-2.5-12.5-7-17s-10.6-7.1-17-7.1c-3.2 0-6.3.6-9.2 1.8s-5.6 3-7.8 5.2l-95 95-95-95c-3.4-3.3-7.6-5.6-12.3-6.5-4.6-.9-9.4-.4-13.8 1.4-4.4 1.8-8.1 4.9-10.8 8.8-2.6 3.9-4 8.6-4 13.3-.1 3.2.5 6.3 1.7 9.2 1.2 2.9 3 5.6 5.2 7.8l95 95-95 95c-2.8 2.8-4.8 6.2-6 10-1.1 3.8-1.3 7.8-.5 11.6.8 3.9 2.5 7.5 5 10.5 2.5 3.1 5.8 5.4 9.4 6.9 4.4 1.8 9.2 2.3 13.8 1.4 4.7-.9 8.9-3.2 12.3-6.5l95-95 95 95c3.4 3.3 7.6 5.6 12.3 6.5 4.6.9 9.4.4 13.8-1.4 4.4-1.8 8.1-4.9 10.8-8.8 2.6-3.9 4-8.6 4-13.3.1-3.2-.5-6.3-1.7-9.2-1.2-2.9-3-5.6-5.2-7.8z"></path></svg>\r\n        </div>\r\n        \r\n        <div class="modal-dialog-content-Xgv7Z" style="display: flex; flex-direction: column; max-height: 85vh; padding: 25px 25px 20px 25px; box-sizing: border-box; min-height: 0; flex: 1 1 auto; overflow: hidden;">\r\n            <div class="title-container-v2mmF" title="{{ pluginName }} Settings" style="font-size: 1.3rem; font-weight: bold; margin-bottom: 20px; color: white; flex-shrink: 0;">{{ pluginName }} Settings</div>\r\n            \r\n            <div class="body-container-H80dD" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 12px; box-sizing: border-box;">\r\n                <div class="addon-details-container-VdGrt" style="width: 100%; box-sizing: border-box;">\r\n                    <div class="section-container-N6QHW" style="width: 100%; line-height: 1.5; padding-bottom: 35px; box-sizing: border-box;">\r\n                        {{ settingsHtml }}\r\n                    </div>\r\n                </div>\r\n            </div>\r\n            \r\n            <div class="buttons-container-e_JoR" style="margin-top: 15px; display: flex; justify-content: flex-end; padding-top: 15px; border-top: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; box-sizing: border-box;">\r\n                <div tabindex="0" title="Close & Save" class="action-button-eprQG button-container-zVLH6 install-button-container-yfcq5" id="{{ modalId }}-close-btn" style="cursor: pointer; padding: 10px 24px; border-radius: 4px; font-weight: bold; background-color: var(--accent-color, var(--primary-accent-color, #735bf2));">\r\n                    <div class="label-wbfsE" style="color: white;">Close</div>\r\n                </div>\r\n            </div>\r\n        </div>\r\n    </div>\r\n</div>\r\n';
 
   // src/components/modals/prompt-modal.html
-  var prompt_modal_default = '<div data-focus-lock-disabled="false" class="addon-details-modal-container-aBFaQ modal-container-OuxEF modal-container" id="{{ modalId }}" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999999; display: flex; justify-content: center; align-items: center; background-color: rgba(0, 0, 0, 0.75);">\n    <div class="modal-dialog-container-DZMKq" style="width: 50%; max-width: 600px; height: auto; max-height: 80vh; display: flex; flex-direction: column; background: #16152b; border-radius: 0.5rem; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.1);">\n        <div class="modal-dialog-content-Xgv7Z" style="display: flex; flex-direction: column; padding: 25px;">\n            <div class="title-container-v2mmF" style="font-size: 1.3rem; font-weight: bold; margin-bottom: 8px; color: white;">{{ title }}</div>\n            <div style="font-size: 0.95rem; color: #a0a0a0; margin-bottom: 20px; line-height: 1.4;">{{ message }}</div>\n            \n            <label class="search-bar-k7MXd search-bar-container-p4tSt" style="width: 100%; padding: 0; margin: 0; display: block;">\n                <input id="{{ modalId }}-input" size="1" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" tabindex="0" class="search-input-bAgAh text-input-hnLiz" type="text" value="{{ defaultValue }}" style="width: 100%; box-sizing: border-box; height: 42px; padding: 0 15px; background-color: rgba(255, 255, 255, 0.08); color: white; border: 1px solid transparent; border-radius: 0.35rem; outline: none;">\n            </label>\n            \n            <div class="buttons-container-e_JoR" style="margin-top: 25px; display: flex; justify-content: flex-end; gap: 15px;">\n                <div tabindex="0" title="Cancel" class="cancel-button-zuUX6 action-button-eprQG button-container-zVLH6" id="{{ modalId }}-cancel" style="cursor: pointer; padding: 10px 20px; border-radius: 4px; background-color: rgba(255,255,255,0.1);">\n                    <div class="label-wbfsE" style="color: #ccc;">Cancel</div>\n                </div>\n                <div tabindex="0" title="Submit" class="action-button-eprQG button-container-zVLH6 install-button-container-yfcq5" id="{{ modalId }}-save" style="cursor: pointer; padding: 10px 24px; border-radius: 4px; background-color: var(--accent-color, var(--primary-accent-color, #735bf2));">\n                    <div class="label-wbfsE" style="color: white; font-weight: bold;">Submit</div>\n                </div>\n            </div>\n        </div>\n    </div>\n</div>\n';
+  var prompt_modal_default = '<div data-focus-lock-disabled="false" class="addon-details-modal-container-aBFaQ modal-container-OuxEF modal-container" id="{{ modalId }}" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999999; display: flex; justify-content: center; align-items: center; background-color: rgba(0, 0, 0, 0.75);">\r\n    <div class="modal-dialog-container-DZMKq" style="width: 50%; max-width: 600px; height: auto; max-height: 80vh; display: flex; flex-direction: column; background: #16152b; border-radius: 0.5rem; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.1);">\r\n        <div class="modal-dialog-content-Xgv7Z" style="display: flex; flex-direction: column; padding: 25px;">\r\n            <div class="title-container-v2mmF" style="font-size: 1.3rem; font-weight: bold; margin-bottom: 8px; color: white;">{{ title }}</div>\r\n            <div style="font-size: 0.95rem; color: #a0a0a0; margin-bottom: 20px; line-height: 1.4;">{{ message }}</div>\r\n            \r\n            <label class="search-bar-k7MXd search-bar-container-p4tSt" style="width: 100%; padding: 0; margin: 0; display: block;">\r\n                <input id="{{ modalId }}-input" size="1" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" tabindex="0" class="search-input-bAgAh text-input-hnLiz" type="text" value="{{ defaultValue }}" style="width: 100%; box-sizing: border-box; height: 42px; padding: 0 15px; background-color: rgba(255, 255, 255, 0.08); color: white; border: 1px solid transparent; border-radius: 0.35rem; outline: none;">\r\n            </label>\r\n            \r\n            <div class="buttons-container-e_JoR" style="margin-top: 25px; display: flex; justify-content: flex-end; gap: 15px;">\r\n                <div tabindex="0" title="Cancel" class="cancel-button-zuUX6 action-button-eprQG button-container-zVLH6" id="{{ modalId }}-cancel" style="cursor: pointer; padding: 10px 20px; border-radius: 4px; background-color: rgba(255,255,255,0.1);">\r\n                    <div class="label-wbfsE" style="color: #ccc;">Cancel</div>\r\n                </div>\r\n                <div tabindex="0" title="Submit" class="action-button-eprQG button-container-zVLH6 install-button-container-yfcq5" id="{{ modalId }}-save" style="cursor: pointer; padding: 10px 24px; border-radius: 4px; background-color: var(--accent-color, var(--primary-accent-color, #735bf2));">\r\n                    <div class="label-wbfsE" style="color: white; font-weight: bold;">Submit</div>\r\n                </div>\r\n            </div>\r\n        </div>\r\n    </div>\r\n</div>\r\n';
 
   // src/components/modals/alert-modal.html
-  var alert_modal_default = '<div data-focus-lock-disabled="false" class="addon-details-modal-container-aBFaQ modal-container-OuxEF modal-container" id="{{ modalId }}" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999999; display: flex; justify-content: center; align-items: center; background-color: rgba(0, 0, 0, 0.75); box-sizing: border-box;">\n    <div class="modal-dialog-container-DZMKq" style="width: 90%; max-width: 660px; height: auto; max-height: 85vh; display: flex !important; flex-direction: column !important; background: #16152b; border-radius: 0.75rem; overflow: hidden !important; box-shadow: 0 10px 40px rgba(0,0,0,0.7); border: 1px solid rgba(255,255,255,0.15); box-sizing: border-box !important;">\n        <div class="modal-dialog-content-Xgv7Z" style="display: flex !important; flex-direction: column !important; max-height: 85vh !important; box-sizing: border-box !important; min-height: 0 !important; flex: 1 1 auto !important; overflow: hidden !important;">\n            <div class="title-container-v2mmF" style="padding: 20px 24px 14px 24px; font-size: 1.25rem; font-weight: bold; color: white; border-bottom: 1px solid rgba(255,255,255,0.08); flex-shrink: 0 !important; box-sizing: border-box !important;">{{ title }}</div>\n            \n            <div class="body-container-H80dD modal-dialog-message-scroll" tabindex="0" style="padding: 18px 24px; overflow-y: auto !important; overflow-x: hidden !important; flex: 1 1 auto !important; min-height: 0 !important; max-height: 52vh !important; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.35) rgba(0,0,0,0.2); box-sizing: border-box !important; overscroll-behavior: contain; outline: none;">\n                <div class="addon-details-container-VdGrt" style="width: 100%; box-sizing: border-box;">\n                    <div class="section-container-N6QHW" style="width: 100%; line-height: 1.6; font-size: 0.95rem; color: #ddd; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text;">{{ message }}</div>\n                </div>\n            </div>\n            \n            <div class="buttons-container-e_JoR" style="padding: 14px 24px 18px 24px; display: flex !important; justify-content: flex-end !important; align-items: center !important; gap: 10px !important; flex-wrap: wrap !important; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.25); flex-shrink: 0 !important; box-sizing: border-box !important;">\n                {{ buttonsHtml }}\n            </div>\n        </div>\n    </div>\n    <style>\n        #{{ modalId }} .modal-dialog-message-scroll::-webkit-scrollbar {\n            width: 8px !important;\n        }\n        #{{ modalId }} .modal-dialog-message-scroll::-webkit-scrollbar-track {\n            background: rgba(0, 0, 0, 0.25) !important;\n            border-radius: 4px;\n        }\n        #{{ modalId }} .modal-dialog-message-scroll::-webkit-scrollbar-thumb {\n            background: rgba(255, 255, 255, 0.35) !important;\n            border-radius: 4px;\n        }\n        #{{ modalId }} .modal-dialog-message-scroll::-webkit-scrollbar-thumb:hover {\n            background: rgba(255, 255, 255, 0.6) !important;\n        }\n    </style>\n</div>\n';
+  var alert_modal_default = '<div data-focus-lock-disabled="false" class="addon-details-modal-container-aBFaQ modal-container-OuxEF modal-container" id="{{ modalId }}" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999999; display: flex; justify-content: center; align-items: center; background-color: rgba(0, 0, 0, 0.75); box-sizing: border-box;">\r\n    <div class="modal-dialog-container-DZMKq" style="width: 90%; max-width: 660px; height: auto; max-height: 85vh; display: flex !important; flex-direction: column !important; background: #16152b; border-radius: 0.75rem; overflow: hidden !important; box-shadow: 0 10px 40px rgba(0,0,0,0.7); border: 1px solid rgba(255,255,255,0.15); box-sizing: border-box !important;">\r\n        <div class="modal-dialog-content-Xgv7Z" style="display: flex !important; flex-direction: column !important; max-height: 85vh !important; box-sizing: border-box !important; min-height: 0 !important; flex: 1 1 auto !important; overflow: hidden !important;">\r\n            <div class="title-container-v2mmF" style="padding: 20px 24px 14px 24px; font-size: 1.25rem; font-weight: bold; color: white; border-bottom: 1px solid rgba(255,255,255,0.08); flex-shrink: 0 !important; box-sizing: border-box !important;">{{ title }}</div>\r\n            \r\n            <div class="body-container-H80dD modal-dialog-message-scroll" tabindex="0" style="padding: 18px 24px; overflow-y: auto !important; overflow-x: hidden !important; flex: 1 1 auto !important; min-height: 0 !important; max-height: 52vh !important; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.35) rgba(0,0,0,0.2); box-sizing: border-box !important; overscroll-behavior: contain; outline: none;">\r\n                <div class="addon-details-container-VdGrt" style="width: 100%; box-sizing: border-box;">\r\n                    <div class="section-container-N6QHW" style="width: 100%; line-height: 1.6; font-size: 0.95rem; color: #ddd; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text;">{{ message }}</div>\r\n                </div>\r\n            </div>\r\n            \r\n            <div class="buttons-container-e_JoR" style="padding: 14px 24px 18px 24px; display: flex !important; justify-content: flex-end !important; align-items: center !important; gap: 10px !important; flex-wrap: wrap !important; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.25); flex-shrink: 0 !important; box-sizing: border-box !important;">\r\n                {{ buttonsHtml }}\r\n            </div>\r\n        </div>\r\n    </div>\r\n    <style>\r\n        #{{ modalId }} .modal-dialog-message-scroll::-webkit-scrollbar {\r\n            width: 8px !important;\r\n        }\r\n        #{{ modalId }} .modal-dialog-message-scroll::-webkit-scrollbar-track {\r\n            background: rgba(0, 0, 0, 0.25) !important;\r\n            border-radius: 4px;\r\n        }\r\n        #{{ modalId }} .modal-dialog-message-scroll::-webkit-scrollbar-thumb {\r\n            background: rgba(255, 255, 255, 0.35) !important;\r\n            border-radius: 4px;\r\n        }\r\n        #{{ modalId }} .modal-dialog-message-scroll::-webkit-scrollbar-thumb:hover {\r\n            background: rgba(255, 255, 255, 0.6) !important;\r\n        }\r\n    </style>\r\n</div>\r\n';
 
   // src/components/modals/toast.html
-  var toast_default = '<div tabindex="-1" class="toast-item-container-nG0uk button-container-zVLH6 {{ status }}" id="{{ id }}" style="margin-bottom: 10px; display: flex; align-items: center; padding: 12px 18px; border-radius: 6px; background-color: #1f1d36; color: white; box-shadow: 0 4px 15px rgba(0,0,0,0.4); border-left: 4px solid var(--accent-color, var(--primary-accent-color, #735bf2)); transition: all 0.3s ease;">\n    <div class="icon-container-rjAiH" style="margin-right: 12px; display: flex; align-items: center;">\n        <svg class="icon-Y4I_O" style="width: 20px; height: 20px; fill: none; stroke: currentcolor; stroke-width: 50;" viewBox="0 0 512 512">\n            <path d="M421 128 197 384l-96-96" style="stroke-linecap: round; stroke-linejoin: round;"></path>\n        </svg>\n    </div>\n    <div class="info-container-xD9V6">\n        <div class="title-container-VFReJ" style="font-weight: bold; font-size: 0.95rem;">{{ title }}</div>\n        <div class="message-container-znkCj" style="font-size: 0.85rem; color: #bbb; margin-top: 2px;">{{ message }}</div>\n    </div>\n</div>\n';
+  var toast_default = '<div tabindex="-1" class="toast-item-container-nG0uk button-container-zVLH6 {{ status }}" id="{{ id }}" style="margin-bottom: 10px; display: flex; align-items: center; padding: 12px 18px; border-radius: 6px; background-color: #1f1d36; color: white; box-shadow: 0 4px 15px rgba(0,0,0,0.4); border-left: 4px solid var(--accent-color, var(--primary-accent-color, #735bf2)); transition: all 0.3s ease;">\r\n    <div class="icon-container-rjAiH" style="margin-right: 12px; display: flex; align-items: center;">\r\n        <svg class="icon-Y4I_O" style="width: 20px; height: 20px; fill: none; stroke: currentcolor; stroke-width: 50;" viewBox="0 0 512 512">\r\n            <path d="M421 128 197 384l-96-96" style="stroke-linecap: round; stroke-linejoin: round;"></path>\r\n        </svg>\r\n    </div>\r\n    <div class="info-container-xD9V6">\r\n        <div class="title-container-VFReJ" style="font-weight: bold; font-size: 0.95rem;">{{ title }}</div>\r\n        <div class="message-container-znkCj" style="font-size: 0.85rem; color: #bbb; margin-top: 2px;">{{ message }}</div>\r\n    </div>\r\n</div>\r\n';
 
   // src/components/modals/modalManager.ts
   var modalManager = {
@@ -951,7 +951,7 @@ This will permanently remove the theme file from your themes folder.`,
   }
 
   // src/components/marketplace-tab/marketplace-tab.html
-  var marketplace_tab_default = '<div class="marketplace-inline-view" style="width: 100%; box-sizing: border-box;">\n    <div style="margin-bottom: 1rem;">\n        <label title="Search themes/plugins" style="display: flex; align-items: center; background: var(--surface-background-color, rgba(255, 255, 255, 0.06)); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--border-radius, 0.75rem); padding: 0.65rem 1rem; width: 100%; box-sizing: border-box;">\n            <input id="marketplace-search-input" size="1" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" tabindex="0" class="search-input-bAgAh" type="text" placeholder="Search themes and plugins..." value="" style="flex: 1; background: transparent; border: none; outline: none; color: var(--foreground-color-primary, #fff); font-size: 1rem;">\n            <svg viewBox="0 0 512 512" style="width: 1.2rem; height: 1.2rem; fill: rgba(255, 255, 255, 0.6); margin-left: 0.5rem; flex-shrink: 0;">\n                <path d="M456.882 415.7999999999997l-93.791-89.45c22.605-28.67 34.784-63.57 34.686-99.44 0-91.54-78.142-166.07-174.125-166.07s-174.125 74.53-174.125 166.17c0 91.54 78.142 166.07 174.125 166.07 37.586 0 74.161-11.61 104.256-33.08l93.79 89.45c3.535 3.04 7.91 5.05 12.604 5.79 4.696 0.74 9.515 0.18 13.887-1.61 4.374-1.79 8.117-4.74 10.788-8.49 2.671-3.76 4.157-8.17 4.284-12.7 0.108-6.11-2.165-12.04-6.379-16.64m-357.62-188.79c-0.01-29.43 11.453-57.8 32.162-79.61 20.709-21.82 49.183-35.49 79.884-38.39 30.7-2.9 61.433 5.2 86.221 22.72 24.787 17.52 41.858 43.2 47.891 72.05 6.034 28.86 0.598 58.83-15.249 84.07s-40.972 43.96-70.489 52.53c-29.518 8.55-61.317 6.33-89.213-6.24s-49.895-34.57-61.718-61.75c-6.258-14.38-9.483-29.81-9.488-45.38" style="fill: currentcolor;"></path>\n            </svg>\n        </label>\n    </div>\n\n    <div tabindex="0" title="Submit your themes and plugins here" style="margin-bottom: 1.25rem; text-align: center;">\n        <a href="https://github.com/REVENGE977/stremio-enhanced-registry" target="_blank" rel="noreferrer" class="enhanced-link" style="display: block; text-decoration: none;">\n            <span class="enhanced-link-label">Submit your themes and plugins here</span>\n        </a>\n    </div>\n\n    <div id="mods-list">\n        <div id="marketplace-loading" style="padding: 2.5rem; text-align: center; color: rgba(255, 255, 255, 0.7); font-size: 1.05rem;">\n            Loading community plugins &amp; themes...\n        </div>\n    </div>\n</div>\n';
+  var marketplace_tab_default = '<div class="marketplace-inline-view" style="width: 100%; box-sizing: border-box;">\r\n    <div style="margin-bottom: 1rem;">\r\n        <label title="Search themes/plugins" style="display: flex; align-items: center; background: var(--surface-background-color, rgba(255, 255, 255, 0.06)); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--border-radius, 0.75rem); padding: 0.65rem 1rem; width: 100%; box-sizing: border-box;">\r\n            <input id="marketplace-search-input" size="1" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" tabindex="0" class="search-input-bAgAh" type="text" placeholder="Search themes and plugins..." value="" style="flex: 1; background: transparent; border: none; outline: none; color: var(--foreground-color-primary, #fff); font-size: 1rem;">\r\n            <svg viewBox="0 0 512 512" style="width: 1.2rem; height: 1.2rem; fill: rgba(255, 255, 255, 0.6); margin-left: 0.5rem; flex-shrink: 0;">\r\n                <path d="M456.882 415.7999999999997l-93.791-89.45c22.605-28.67 34.784-63.57 34.686-99.44 0-91.54-78.142-166.07-174.125-166.07s-174.125 74.53-174.125 166.17c0 91.54 78.142 166.07 174.125 166.07 37.586 0 74.161-11.61 104.256-33.08l93.79 89.45c3.535 3.04 7.91 5.05 12.604 5.79 4.696 0.74 9.515 0.18 13.887-1.61 4.374-1.79 8.117-4.74 10.788-8.49 2.671-3.76 4.157-8.17 4.284-12.7 0.108-6.11-2.165-12.04-6.379-16.64m-357.62-188.79c-0.01-29.43 11.453-57.8 32.162-79.61 20.709-21.82 49.183-35.49 79.884-38.39 30.7-2.9 61.433 5.2 86.221 22.72 24.787 17.52 41.858 43.2 47.891 72.05 6.034 28.86 0.598 58.83-15.249 84.07s-40.972 43.96-70.489 52.53c-29.518 8.55-61.317 6.33-89.213-6.24s-49.895-34.57-61.718-61.75c-6.258-14.38-9.483-29.81-9.488-45.38" style="fill: currentcolor;"></path>\r\n            </svg>\r\n        </label>\r\n    </div>\r\n\r\n    <div tabindex="0" title="Submit your themes and plugins here" style="margin-bottom: 1.25rem; text-align: center;">\r\n        <a href="https://github.com/REVENGE977/stremio-enhanced-registry" target="_blank" rel="noreferrer" class="enhanced-link" style="display: block; text-decoration: none;">\r\n            <span class="enhanced-link-label">Submit your themes and plugins here</span>\r\n        </a>\r\n    </div>\r\n\r\n    <div id="mods-list">\r\n        <div id="marketplace-loading" style="padding: 2.5rem; text-align: center; color: rgba(255, 255, 255, 0.7); font-size: 1.05rem;">\r\n            Loading community plugins &amp; themes...\r\n        </div>\r\n    </div>\r\n</div>\r\n';
 
   // src/components/marketplace-tab/marketplaceTab.ts
   function getMarketplaceTabHtml() {
@@ -959,7 +959,7 @@ This will permanently remove the theme file from your themes folder.`,
   }
 
   // src/components/marketplace-item/marketplace-item.html
-  var marketplace_item_default = '<div name="{{ name }}-box" tabindex="0" class="marketplace-item-card animation-fade-in" style="width: 100%; height: 100%; box-sizing: border-box; margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: 1.15rem 1.25rem; border-radius: 0.5rem; background-color: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); transition: border-color 0.2s, background-color 0.2s;">\n    <div class="marketplace-card-body" style="display: flex; align-items: flex-start; gap: 1rem; min-width: 0;">\n        <div class="marketplace-logo-box" style="width: 4rem; height: 4rem; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.35); border-radius: 0.4rem; overflow: hidden; padding: 0.25rem; box-sizing: border-box;">\n            {{ logoBlock }}\n        </div>\n\n        <div class="marketplace-info-container" style="flex: 1; min-width: 0; box-sizing: border-box;">\n            <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.4rem;">\n                <span class="marketplace-title" title="{{ name }}" style="font-size: 1.2rem; font-weight: 700; color: #fff; line-height: 1.35; white-space: normal !important; overflow: visible !important; text-overflow: unset !important; word-break: break-word !important;">{{ name }}</span>\n                <span class="marketplace-version" style="font-size: 0.8rem; color: rgba(255, 255, 255, 0.5); font-weight: 500; white-space: nowrap;{{ versionStyle }}">{{ versionLabel }}</span>\n                <span style="font-size: 0.725rem; text-transform: uppercase; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 0.25rem; background: rgba(115, 91, 242, 0.25); color: #b4a2f8; border: 1px solid rgba(115, 91, 242, 0.4); white-space: nowrap;">{{ type }}</span>\n            </div>\n            <div style="font-size: 0.875rem; color: rgba(255, 255, 255, 0.75); line-height: 1.45; word-break: break-word;">\n                <div style="margin-bottom: 0.25rem;"><b>Description:</b> {{ description }}</div>\n                <div><b>Author:</b> {{ author }}</div>\n            </div>\n        </div>\n    </div>\n    <div class="marketplace-buttons-container" style="width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-top: auto; padding-top: 0.75rem; border-top: 1px solid rgba(255, 255, 255, 0.07); box-sizing: border-box;">\n        <div class="action-buttons-container-xMVmz">\n            <div tabindex="-1" title="{{ actionbtnTitle }}" class="{{ actionbtnClass }} modActionBtn" data-link="{{ download }}" data-type="{{ type }}" style="cursor: pointer; user-select: none; min-width: 6.5rem; text-align: center; padding: 0.55rem 1.25rem; border-radius: 0.35rem; font-weight: 700; font-size: 0.9rem; transition: all 0.2s ease;">\n                <div class="label-OnWh2" style="color: white; font-weight: bold;">{{ actionbtnTitle }}</div>\n            </div>\n        </div>\n        {{ repoBlock }}\n    </div>\n</div>\n';
+  var marketplace_item_default = '<div name="{{ name }}-box" tabindex="0" class="marketplace-item-card animation-fade-in" style="width: 100%; height: 100%; box-sizing: border-box; margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: 1.15rem 1.25rem; border-radius: 0.5rem; background-color: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); transition: border-color 0.2s, background-color 0.2s;">\r\n    <div class="marketplace-card-body" style="display: flex; align-items: flex-start; gap: 1rem; min-width: 0;">\r\n        <div class="marketplace-logo-box" style="width: 4rem; height: 4rem; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.35); border-radius: 0.4rem; overflow: hidden; padding: 0.25rem; box-sizing: border-box;">\r\n            {{ logoBlock }}\r\n        </div>\r\n\r\n        <div class="marketplace-info-container" style="flex: 1; min-width: 0; box-sizing: border-box;">\r\n            <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 0.4rem;">\r\n                <span class="marketplace-title" title="{{ name }}" style="font-size: 1.2rem; font-weight: 700; color: #fff; line-height: 1.35; white-space: normal !important; overflow: visible !important; text-overflow: unset !important; word-break: break-word !important;">{{ name }}</span>\r\n                <span class="marketplace-version" style="font-size: 0.8rem; color: rgba(255, 255, 255, 0.5); font-weight: 500; white-space: nowrap;{{ versionStyle }}">{{ versionLabel }}</span>\r\n                <span style="font-size: 0.725rem; text-transform: uppercase; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 0.25rem; background: rgba(115, 91, 242, 0.25); color: #b4a2f8; border: 1px solid rgba(115, 91, 242, 0.4); white-space: nowrap;">{{ type }}</span>\r\n            </div>\r\n            <div style="font-size: 0.875rem; color: rgba(255, 255, 255, 0.75); line-height: 1.45; word-break: break-word;">\r\n                <div style="margin-bottom: 0.25rem;"><b>Description:</b> {{ description }}</div>\r\n                <div><b>Author:</b> {{ author }}</div>\r\n            </div>\r\n        </div>\r\n    </div>\r\n    <div class="marketplace-buttons-container" style="width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-top: auto; padding-top: 0.75rem; border-top: 1px solid rgba(255, 255, 255, 0.07); box-sizing: border-box;">\r\n        <div class="action-buttons-container-xMVmz">\r\n            <div tabindex="-1" title="{{ actionbtnTitle }}" class="{{ actionbtnClass }} modActionBtn" data-link="{{ download }}" data-type="{{ type }}" style="cursor: pointer; user-select: none; min-width: 6.5rem; text-align: center; padding: 0.55rem 1.25rem; border-radius: 0.35rem; font-weight: 700; font-size: 0.9rem; transition: all 0.2s ease;">\r\n                <div class="label-OnWh2" style="color: white; font-weight: bold;">{{ actionbtnTitle }}</div>\r\n            </div>\r\n        </div>\r\n        {{ repoBlock }}\r\n    </div>\r\n</div>\r\n';
 
   // src/components/marketplace-item/marketplaceItem.ts
   function createMarketplaceCard(mod, type, isInstalled, onAction, resolvedVersion) {
@@ -2283,7 +2283,7 @@ Are you sure you want to update? It's recommended to read the source code of the
   }
 
   // src/components/plugin-item/plugin-item.html
-  var plugin_item_default = '<div name="{{ fileName }}-box" tabindex="0" class="addon-whmdO animation-fade-in addon-container-lC5KN button-container-zVLH6" style="width: 100%; height: 100%; box-sizing: border-box; margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: 1.15rem 1.25rem; border-radius: 0.5rem; background-color: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); transition: border-color 0.2s;">\n    <div class="info-container-AdMB6" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box;">\n        <div class="name-container-qIAg8" title="{{ name }}" style="font-size: 1.15rem; font-weight: 700; color: #fff; margin-bottom: 0.2rem; word-break: break-word;">{{ name }}</div>\n        <div class="version-container-zdPyN" title="{{ version }}" style="font-size: 0.8rem; color: rgba(255, 255, 255, 0.5); margin-bottom: 0.4rem;">{{ version }}</div>\n        <div class="description-container-v7Jhe" style="font-size: 0.85rem; color: rgba(255, 255, 255, 0.7); line-height: 1.4; word-break: break-word;">\n            {{ descriptionBlock }}\n            {{ authorBlock }}\n        </div>\n    </div>\n    <div class="buttons-container-g0xXr" style="width: 100%; margin-top: auto; padding-top: 0.75rem; border-top: 1px solid rgba(255, 255, 255, 0.07); box-sizing: border-box;">\n        <div class="action-buttons-container-xMVmz" style="display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.65rem;">\n            <div tabindex="-1" class="install-button-container-yfcq5 button-container-zVLH6 plugin-update-btn" style="background-color: #f5bf42; color: #16152b; display: none; cursor: pointer; user-select: none; padding: 0.5rem 1.1rem; border-radius: 0.35rem; font-weight: 700;" id="{{ fileName }}-update" title="Update available">\n                <div class="label-OnWh2" style="color: #16152b; font-weight: bold;">Update</div>\n            </div>\n\n            <div tabindex="-1" id="{{ fileName }}-settings" title="Plugin settings" class="nav-tab-button-tW6qT nav-tab-button-container-dYhs0 button-container-zVLH6 plugin-settings-btn" style="display: {{ settingsDisplay }}; cursor: pointer; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background-color: rgba(255, 255, 255, 0.08); transition: background-color 0.2s;">\n                <svg class="icon-TzPrK" style="width: 1.15rem; height: 1.15rem; fill: currentcolor;" viewBox="0 0 512 512">\n                    <path d="M464 250c0-2.7-1-5-3-7l-6-3-26-4-3-2-2-3-1-9v-4l2-2 23-13 5-5v-8l-4-11c-.7-2-2.3-3.7-5-5-2-1.3-4.3-1.7-7-.7l-25 5-4-1-2-2-5-8c-.6-1.1-.8-2.4-.6-3.7.2-1.3.7-2.4 1.6-3.3l17-19 2-7c.7-2.7 0-5-2-7l-7-9c-1.6-2.1-4-3.5-6.6-3.9-2.6-.4-5.3.3-7.4 1.9l-22 13c-.9.9-2.2 1.4-3.5 1.4s-2.6-.5-3.5-1.4l-7-7-2-2v-4l9-24c1.1-2.3 1.3-4.9.6-7.3-.8-2.4-2.4-4.4-4.6-5.7l-10-6c-2-2-4.3-2.3-7-1-2.7.7-5 2-7 4l-16 20-2 2h-4l-9-4-3-2-1-3v-26c.7-2.7 0-5-2-7-1.3-2.7-3.3-4-6-4l-12-2c-2-.7-4.3-.4-7 1l-4 6-9 25-2 3h-13c-1.3.7-2.3.4-3-1l-2-2-9-25c0-2-1.3-4-4-6l-7-1-12 2c-2.7 0-4.7 1.3-6 4-2 2-2.7 4.3-2 7v26l-1 3-3 2-9 4c-2.7.7-4.7 0-6-2l-17-20c-.7-2-2.7-3.3-6-4-2-.7-4.3-.3-7 1l-10 6-5 5v8l10 24v3c0 2-.7 3-2 3l-7 6c-.4.5-.9 1-1.5 1.3-.6.3-1.2.6-1.8.7-.7.1-1.3.1-2-.1-.6-.2-1.2-.5-1.7-.8l-22-14-7-1-7 3-7 9c-1.8 1.9-2.9 4.4-2.9 7s1 5.1 2.9 7l18 20 1 3-1 3-5 9-2 2h-4l-25-4c-2.4-.7-4.9-.4-7.2.7s-3.9 3.1-4.8 5.3l-4 11v7c1.3 3.3 3 5.3 5 6l23 13 2 2v5l-2 8-1 3-3 2-26 4c-2.5.2-4.8 1.4-6.4 3.3-1.7 1.8-2.6 4.3-2.6 6.7v12c0 2.5.9 4.9 2.6 6.7s3.9 3.1 6.4 3.3l26 4 3 2 1 3 2 9v4l-2 2-23 13-5 5v8l4 11c.7 2 2.3 3.7 5 5 2 1.3 4.3 1.7 7 .7l25-5 4 1 2 2 5 8c.7 1.1 1.1 2.3 1.1 3.6 0 1.3-.4 2.5-1.1 3.5l-17 20c-1.7 1.7-2.7 3.9-2.9 6.3-.2 2.4.5 4.8 1.9 6.7l7 9c1.6 2.1 4 3.5 6.6 3.9 2.6.4 5.3-.4 7.4-2l22-13c1.1-.8 2.4-1.1 3.7-.9 1.3.2 2.5.9 3.3 1.9l7 6 2 3v3l-9 24c-1.1 2.3-1.3 4.9-.5 7.3.7 2.4 2.4 4.4 4.5 5.7l10 6c1.1.7 2.4 1.2 3.7 1.5 1.3.2 2.7.2 4-.1 1.3-.3 2.6-.8 3.6-1.6 1.1-.8 2-1.7 2.7-2.8l16-20 5-2 10 4 3 2 1 3v26c-.7 2.7 0 5 2 7 1.3 2.7 3.3 4 6 4l12 2c2.3.2 4.7-.4 6.6-1.7 2-1.3 3.5-3.1 4.4-5.3l9-25 2-2c1.3-1.3 2.3-1.7 3-1.3h10l3 1 2 2 9 25c.7 2 2 3.7 4 5 1.9 1.3 4.3 1.9 6.7 1.7l12-2c2.7-.7 4.7-2 6-4.7.7-2.7.7-5.3.7-7.3v-26l1-3 3-2 9-3c3.3-.7 5.3-.3 6 1.3l17 20c1.4 2 3.5 3.4 5.9 4 2.4.6 4.9.2 7.1-1l10-6 5-5v-8l-10-24v-3l2-3 7-6 4-2 3 1 22 13c2.7 1.3 5 1 7-1l7-9c1-1.3 1.7-2.7 2-4.3.3-1.6.2-3.3-.4-4.8l-17-20-2-3 1-4 5-9 3-2 3-1 25 5c1.2.5 2.6.7 3.9.7 1.3 0 2.6-.4 3.8-1 1.2-.6 2.3-1.4 3.2-2.3.9-1 1.6-2.1 2.1-3.4l3-11v-8l-5-5-23-13-3-2v-5l2-8 1-3 3-2 26-4c2.5-.2 4.8-1.4 6.5-3.3 1.6-1.8 2.5-4.3 2.5-6.7v-12zm-282 94c-1.3 2-3.3 3.7-6 5-2 1.4-4.3 2.3-6.8 2.6-2.4.3-4.9 0-7.2-.8l-6-4c-22.7-24.9-35.3-57.3-35.3-91s12.6-66.1 35.3-91l7-4 7-1c2.5.3 4.9 1.2 7 2.6 2.1 1.4 3.8 3.3 4.9 5.4l46 80c1.4 2.4 2.1 5.2 2.1 8s-.7 5.6-2.1 8l-46 80zm74 47c-10 0-19.3-1-28-3-3.7-.7-7-2.7-9.4-5.6-2.4-2.9-3.7-6.6-3.6-10.3l2-7 46-80 6-6 8-2h92c2.5-.1 5 .4 7.2 1.5s4.2 2.6 5.8 4.6l3 7 1 7c-17 55-68 94-128 94zm7-164l-45-80-2-7c-1.1-3.6 0-7.2 2.2-10.1 2.2-2.9 5.3-5 8.8-5.9 32.7-6.8 66.7-1.2 95.5 15.6 28.8 16.8 50.4 43.7 60.5 75.5l1 7c-.7 3.7-2.7 7-5.6 9.4-2.9 2.4-6.6 3.7-10.4 3.7h-92c-2.7.7-5.3 0-8-2l-6-6.2z"></path>\n                </svg>\n            </div>\n\n            <div tabindex="0" id="{{ fileName }}-delete" title="Delete plugin" class="button-container-zVLH6 plugin-delete-btn" style="display: flex; cursor: pointer; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background-color: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.75); transition: background-color 0.2s, color 0.2s;">\n                <svg style="width: 1.05rem; height: 1.05rem; fill: currentcolor;" viewBox="0 0 24 24">\n                    <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"></path>\n                </svg>\n            </div>\n\n            <div tabindex="-1" class="toggle-container-lZfHP button-container-zVLH6 plugin-toggle {{ checkedClass }}" data-plugin="{{ fileName }}" style="outline: none; cursor: pointer;">\n                <div class="toggle-toOWM"></div>\n            </div>\n        </div>\n    </div>\n</div>\n';
+  var plugin_item_default = '<div name="{{ fileName }}-box" tabindex="0" class="addon-whmdO animation-fade-in addon-container-lC5KN button-container-zVLH6" style="width: 100%; height: 100%; box-sizing: border-box; margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding: 1.15rem 1.25rem; border-radius: 0.5rem; background-color: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); transition: border-color 0.2s;">\r\n    <div class="info-container-AdMB6" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box;">\r\n        <div class="name-container-qIAg8" title="{{ name }}" style="font-size: 1.15rem; font-weight: 700; color: #fff; margin-bottom: 0.2rem; word-break: break-word;">{{ name }}</div>\r\n        <div class="version-container-zdPyN" title="{{ version }}" style="font-size: 0.8rem; color: rgba(255, 255, 255, 0.5); margin-bottom: 0.4rem;">{{ version }}</div>\r\n        <div class="description-container-v7Jhe" style="font-size: 0.85rem; color: rgba(255, 255, 255, 0.7); line-height: 1.4; word-break: break-word;">\r\n            {{ descriptionBlock }}\r\n            {{ authorBlock }}\r\n        </div>\r\n    </div>\r\n    <div class="buttons-container-g0xXr" style="width: 100%; margin-top: auto; padding-top: 0.75rem; border-top: 1px solid rgba(255, 255, 255, 0.07); box-sizing: border-box;">\r\n        <div class="action-buttons-container-xMVmz" style="display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.65rem;">\r\n            <div tabindex="-1" class="install-button-container-yfcq5 button-container-zVLH6 plugin-update-btn" style="background-color: #f5bf42; color: #16152b; display: none; cursor: pointer; user-select: none; padding: 0.5rem 1.1rem; border-radius: 0.35rem; font-weight: 700;" id="{{ fileName }}-update" title="Update available">\r\n                <div class="label-OnWh2" style="color: #16152b; font-weight: bold;">Update</div>\r\n            </div>\r\n\r\n            <div tabindex="-1" id="{{ fileName }}-settings" title="Plugin settings" class="nav-tab-button-tW6qT nav-tab-button-container-dYhs0 button-container-zVLH6 plugin-settings-btn" style="display: {{ settingsDisplay }}; cursor: pointer; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background-color: rgba(255, 255, 255, 0.08); transition: background-color 0.2s;">\r\n                <svg class="icon-TzPrK" style="width: 1.15rem; height: 1.15rem; fill: currentcolor;" viewBox="0 0 512 512">\r\n                    <path d="M464 250c0-2.7-1-5-3-7l-6-3-26-4-3-2-2-3-1-9v-4l2-2 23-13 5-5v-8l-4-11c-.7-2-2.3-3.7-5-5-2-1.3-4.3-1.7-7-.7l-25 5-4-1-2-2-5-8c-.6-1.1-.8-2.4-.6-3.7.2-1.3.7-2.4 1.6-3.3l17-19 2-7c.7-2.7 0-5-2-7l-7-9c-1.6-2.1-4-3.5-6.6-3.9-2.6-.4-5.3.3-7.4 1.9l-22 13c-.9.9-2.2 1.4-3.5 1.4s-2.6-.5-3.5-1.4l-7-7-2-2v-4l9-24c1.1-2.3 1.3-4.9.6-7.3-.8-2.4-2.4-4.4-4.6-5.7l-10-6c-2-2-4.3-2.3-7-1-2.7.7-5 2-7 4l-16 20-2 2h-4l-9-4-3-2-1-3v-26c.7-2.7 0-5-2-7-1.3-2.7-3.3-4-6-4l-12-2c-2-.7-4.3-.4-7 1l-4 6-9 25-2 3h-13c-1.3.7-2.3.4-3-1l-2-2-9-25c0-2-1.3-4-4-6l-7-1-12 2c-2.7 0-4.7 1.3-6 4-2 2-2.7 4.3-2 7v26l-1 3-3 2-9 4c-2.7.7-4.7 0-6-2l-17-20c-.7-2-2.7-3.3-6-4-2-.7-4.3-.3-7 1l-10 6-5 5v8l10 24v3c0 2-.7 3-2 3l-7 6c-.4.5-.9 1-1.5 1.3-.6.3-1.2.6-1.8.7-.7.1-1.3.1-2-.1-.6-.2-1.2-.5-1.7-.8l-22-14-7-1-7 3-7 9c-1.8 1.9-2.9 4.4-2.9 7s1 5.1 2.9 7l18 20 1 3-1 3-5 9-2 2h-4l-25-4c-2.4-.7-4.9-.4-7.2.7s-3.9 3.1-4.8 5.3l-4 11v7c1.3 3.3 3 5.3 5 6l23 13 2 2v5l-2 8-1 3-3 2-26 4c-2.5.2-4.8 1.4-6.4 3.3-1.7 1.8-2.6 4.3-2.6 6.7v12c0 2.5.9 4.9 2.6 6.7s3.9 3.1 6.4 3.3l26 4 3 2 1 3 2 9v4l-2 2-23 13-5 5v8l4 11c.7 2 2.3 3.7 5 5 2 1.3 4.3 1.7 7 .7l25-5 4 1 2 2 5 8c.7 1.1 1.1 2.3 1.1 3.6 0 1.3-.4 2.5-1.1 3.5l-17 20c-1.7 1.7-2.7 3.9-2.9 6.3-.2 2.4.5 4.8 1.9 6.7l7 9c1.6 2.1 4 3.5 6.6 3.9 2.6.4 5.3-.4 7.4-2l22-13c1.1-.8 2.4-1.1 3.7-.9 1.3.2 2.5.9 3.3 1.9l7 6 2 3v3l-9 24c-1.1 2.3-1.3 4.9-.5 7.3.7 2.4 2.4 4.4 4.5 5.7l10 6c1.1.7 2.4 1.2 3.7 1.5 1.3.2 2.7.2 4-.1 1.3-.3 2.6-.8 3.6-1.6 1.1-.8 2-1.7 2.7-2.8l16-20 5-2 10 4 3 2 1 3v26c-.7 2.7 0 5 2 7 1.3 2.7 3.3 4 6 4l12 2c2.3.2 4.7-.4 6.6-1.7 2-1.3 3.5-3.1 4.4-5.3l9-25 2-2c1.3-1.3 2.3-1.7 3-1.3h10l3 1 2 2 9 25c.7 2 2 3.7 4 5 1.9 1.3 4.3 1.9 6.7 1.7l12-2c2.7-.7 4.7-2 6-4.7.7-2.7.7-5.3.7-7.3v-26l1-3 3-2 9-3c3.3-.7 5.3-.3 6 1.3l17 20c1.4 2 3.5 3.4 5.9 4 2.4.6 4.9.2 7.1-1l10-6 5-5v-8l-10-24v-3l2-3 7-6 4-2 3 1 22 13c2.7 1.3 5 1 7-1l7-9c1-1.3 1.7-2.7 2-4.3.3-1.6.2-3.3-.4-4.8l-17-20-2-3 1-4 5-9 3-2 3-1 25 5c1.2.5 2.6.7 3.9.7 1.3 0 2.6-.4 3.8-1 1.2-.6 2.3-1.4 3.2-2.3.9-1 1.6-2.1 2.1-3.4l3-11v-8l-5-5-23-13-3-2v-5l2-8 1-3 3-2 26-4c2.5-.2 4.8-1.4 6.5-3.3 1.6-1.8 2.5-4.3 2.5-6.7v-12zm-282 94c-1.3 2-3.3 3.7-6 5-2 1.4-4.3 2.3-6.8 2.6-2.4.3-4.9 0-7.2-.8l-6-4c-22.7-24.9-35.3-57.3-35.3-91s12.6-66.1 35.3-91l7-4 7-1c2.5.3 4.9 1.2 7 2.6 2.1 1.4 3.8 3.3 4.9 5.4l46 80c1.4 2.4 2.1 5.2 2.1 8s-.7 5.6-2.1 8l-46 80zm74 47c-10 0-19.3-1-28-3-3.7-.7-7-2.7-9.4-5.6-2.4-2.9-3.7-6.6-3.6-10.3l2-7 46-80 6-6 8-2h92c2.5-.1 5 .4 7.2 1.5s4.2 2.6 5.8 4.6l3 7 1 7c-17 55-68 94-128 94zm7-164l-45-80-2-7c-1.1-3.6 0-7.2 2.2-10.1 2.2-2.9 5.3-5 8.8-5.9 32.7-6.8 66.7-1.2 95.5 15.6 28.8 16.8 50.4 43.7 60.5 75.5l1 7c-.7 3.7-2.7 7-5.6 9.4-2.9 2.4-6.6 3.7-10.4 3.7h-92c-2.7.7-5.3 0-8-2l-6-6.2z"></path>\r\n                </svg>\r\n            </div>\r\n\r\n            <div tabindex="0" id="{{ fileName }}-delete" title="Delete plugin" class="button-container-zVLH6 plugin-delete-btn" style="display: flex; cursor: pointer; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background-color: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.75); transition: background-color 0.2s, color 0.2s;">\r\n                <svg style="width: 1.05rem; height: 1.05rem; fill: currentcolor;" viewBox="0 0 24 24">\r\n                    <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"></path>\r\n                </svg>\r\n            </div>\r\n\r\n            <div tabindex="-1" class="toggle-container-lZfHP button-container-zVLH6 plugin-toggle {{ checkedClass }}" data-plugin="{{ fileName }}" style="outline: none; cursor: pointer;">\r\n                <div class="toggle-toOWM"></div>\r\n            </div>\r\n        </div>\r\n    </div>\r\n</div>\r\n';
 
   // src/components/plugin-item/pluginItem.ts
   function createPluginCard(fileName, meta, isEnabled, onToggle) {
@@ -3675,7 +3675,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       return;
     }
     const playerContainer = document.querySelector('[class*="player-container"]');
-    if (playerContainer) {
+    if (playerContainer && playerContainer !== bridgeVideo && !bridgeHost.contains(playerContainer)) {
       if (bridgeHost.parentElement !== playerContainer) {
         playerContainer.appendChild(bridgeHost);
         console.log("[Enhanced] Mounted bridge video host to player-container");
@@ -3692,7 +3692,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
         return;
       }
       const container = document.querySelector('[class*="player-container"]');
-      if (container && bridgeHost) {
+      if (container && bridgeHost && container !== bridgeVideo && !bridgeHost.contains(container)) {
         if (bridgeHost.parentElement !== container) {
           container.appendChild(bridgeHost);
           console.log("[Enhanced] Mounted bridge video host to player-container");
@@ -3966,7 +3966,8 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       Document.prototype.querySelector = function(selectors) {
         const result = origDocQS.call(this, selectors);
         if (!result && bridgeVideo && typeof selectors === "string" && isPlayerHash2()) {
-          if (selectors === "video" || selectors.endsWith(" video") || selectors.includes("player-container") && selectors.includes("video")) {
+          const asksForVideoTag = selectors === "video" || selectors.endsWith(" video") || selectors.includes("player-container") && /(?:^|[\s>+~])video(?=$|[\s.#[:>+~,])/i.test(selectors);
+          if (asksForVideoTag) {
             if (origDocQS.call(document, '[class*="player-container"]') || window.location.hash.includes("player")) {
               return bridgeVideo;
             }
@@ -4977,11 +4978,15 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   }
 
   // src/player/thumbnailPreview.ts
-  var MAX_JS_CACHE_ENTRIES = 150;
+  var MAX_JS_CACHE_ENTRIES = 260;
   var REQUEST_THROTTLE_MS = 80;
   var NORMAL_PREVIEW_WIDTH = 240;
   var PIP_PREVIEW_WIDTH = 160;
+  var MIN_PREVIEW_WIDTH = 160;
+  var MAX_PREVIEW_WIDTH = 360;
   var previewEnabled = true;
+  var precacheEnabled = true;
+  var configuredPreviewWidth = NORMAL_PREVIEW_WIDTH;
   var initialized6 = false;
   var inPlayerRoute = false;
   var currentStreamKey = "";
@@ -5035,6 +5040,20 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   function isThumbnailPreviewEnabled() {
     return previewEnabled;
   }
+  function setThumbnailPreviewEnabledLocal(enabled) {
+    previewEnabled = Boolean(enabled);
+    if (!previewEnabled) {
+      hidePreview();
+      thumbCache.clear();
+    }
+    syncThumbnailPreviewToggle();
+  }
+  function isThumbnailPrecacheEnabled() {
+    return precacheEnabled;
+  }
+  function getThumbnailPreviewSize() {
+    return configuredPreviewWidth;
+  }
   function updateThumbnailPreviewData(data) {
     if (typeof data.thumbnailPreview === "boolean") {
       previewEnabled = data.thumbnailPreview;
@@ -5044,12 +5063,36 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       }
       syncThumbnailPreviewToggle();
     }
+    if (typeof data.thumbnailPrecache === "boolean") {
+      precacheEnabled = data.thumbnailPrecache;
+      syncThumbnailPrecacheToggle();
+    }
+    if (typeof data.thumbnailPreviewSize === "number" && Number.isFinite(data.thumbnailPreviewSize)) {
+      const clamped = Math.min(MAX_PREVIEW_WIDTH, Math.max(MIN_PREVIEW_WIDTH, Math.round(data.thumbnailPreviewSize)));
+      if (clamped !== configuredPreviewWidth) {
+        configuredPreviewWidth = clamped;
+        thumbCache.clear();
+        lastDisplayFrameSize = null;
+      }
+      syncThumbnailPreviewSizeSelect();
+    }
   }
   function syncThumbnailPreviewToggle() {
     const toggle = document.getElementById("thumbnailpreviewToggle");
     if (!toggle) return;
     toggle.classList.toggle("checked", previewEnabled);
     toggle.setAttribute("aria-checked", previewEnabled ? "true" : "false");
+  }
+  function syncThumbnailPrecacheToggle() {
+    const toggle = document.getElementById("thumbnailprecacheToggle");
+    if (!toggle) return;
+    toggle.classList.toggle("checked", precacheEnabled);
+    toggle.setAttribute("aria-checked", precacheEnabled ? "true" : "false");
+  }
+  function syncThumbnailPreviewSizeSelect() {
+    const select = document.getElementById("thumbnailpreviewSizeSelect");
+    if (!select) return;
+    select.value = String(configuredPreviewWidth);
   }
   function getDurationSeconds2() {
     const coreDur = Number(PermanentCore.getState?.("player")?.duration || 0) / 1e3;
@@ -5078,12 +5121,35 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     }
     return currentStreamKey;
   }
+  function quantizeStepSeconds(duration2) {
+    if (!(duration2 > 0)) return 2;
+    if (duration2 <= 120) return 0.5;
+    if (duration2 <= 600) return 2;
+    if (duration2 <= 2400) return 4;
+    if (duration2 <= 5400) return 6;
+    return 8;
+  }
   function quantizeTime(timeSec, duration2) {
-    const step = duration2 > 0 && duration2 <= 120 ? 0.5 : 1;
+    const step = quantizeStepSeconds(duration2);
     return Math.round(timeSec / step) * step;
   }
   function makeCacheKey(streamKey, qTime, maxWidth) {
     return `${streamKey}|${qTime.toFixed(1)}|${maxWidth}`;
+  }
+  function findNearestCachedThumbnail(streamKey, targetTime, previewW, maxDeltaSeconds) {
+    const prefix = `${streamKey}|`;
+    const suffix = `|${previewW}`;
+    let best = null;
+    let bestDelta = maxDeltaSeconds;
+    thumbCache.forEach((entry, key) => {
+      if (!key.startsWith(prefix) || !key.endsWith(suffix)) return;
+      const delta = Math.abs(entry.time - targetTime);
+      if (delta <= bestDelta) {
+        bestDelta = delta;
+        best = entry;
+      }
+    });
+    return best;
   }
   function formatTimestamp(seconds) {
     const total = Math.max(0, Math.floor(seconds));
@@ -5181,6 +5247,11 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       targetParent.appendChild(previewEl);
     }
   }
+  function clearDisplayedThumbnail() {
+    if (!imgEl) return;
+    imgEl.style.opacity = "0";
+    imgEl.removeAttribute("src");
+  }
   function applyThumbToDom(thumb) {
     if (!imgEl || !frameWrapEl) return;
     lastDisplayFrameSize = { width: thumb.width, height: thumb.height };
@@ -5199,6 +5270,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       clearTimeout(trailingTimer);
       trailingTimer = null;
     }
+    clearDisplayedThumbnail();
     if (previewEl) {
       previewEl.style.display = "none";
     }
@@ -5259,7 +5331,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     const targetTime = ratio * duration2;
     const isPip = document.documentElement.classList.contains("stremio-pip-mode");
-    const previewW = isPip ? PIP_PREVIEW_WIDTH : NORMAL_PREVIEW_WIDTH;
+    const previewW = isPip ? Math.min(PIP_PREVIEW_WIDTH, configuredPreviewWidth) : configuredPreviewWidth;
     lastPreviewWidth = previewW;
     lastHoveredTime = targetTime;
     ensurePreviewElement();
@@ -5267,19 +5339,27 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     if (previewEnabled) {
       frameWrapEl.style.display = "flex";
       const streamKey = ensureStreamCacheScope();
+      const step = quantizeStepSeconds(duration2);
       const qTime = quantizeTime(targetTime, duration2);
       const cacheKey = makeCacheKey(streamKey, qTime, previewW);
       const cached = thumbCache.get(cacheKey);
       if (cached) {
         applyThumbToDom(cached);
       } else {
-        const defaultH = lastDisplayFrameSize ? Math.round(previewW * lastDisplayFrameSize.height / lastDisplayFrameSize.width) : Math.round(previewW * 9 / 16);
-        frameWrapEl.style.width = `${previewW}px`;
-        frameWrapEl.style.height = `${defaultH}px`;
-        if (!imgEl.getAttribute("src")) {
-          imgEl.style.opacity = "0";
+        const nearestTol = Math.min(20, Math.max(step * 1.5, duration2 / 100));
+        const nearest = findNearestCachedThumbnail(streamKey, targetTime, previewW, nearestTol);
+        if (nearest) {
+          applyThumbToDom(nearest);
+          if (Math.abs(nearest.time - targetTime) > step) {
+            dispatchThumbnailRequest(targetTime, previewW);
+          }
+        } else {
+          const defaultH = lastDisplayFrameSize ? Math.round(previewW * lastDisplayFrameSize.height / lastDisplayFrameSize.width) : Math.round(previewW * 9 / 16);
+          frameWrapEl.style.width = `${previewW}px`;
+          frameWrapEl.style.height = `${defaultH}px`;
+          clearDisplayedThumbnail();
+          dispatchThumbnailRequest(targetTime, previewW);
         }
-        dispatchThumbnailRequest(targetTime, previewW);
       }
     } else {
       frameWrapEl.style.display = "none";
@@ -5329,15 +5409,18 @@ Please place server.js in the folder or start Stremio Service. Would you like to
         if (oldest !== void 0) thumbCache.delete(oldest);
       }
       const entry = {
+        time: payload.time,
         dataUrl: payload.dataUrl,
         width: payload.width || NORMAL_PREVIEW_WIDTH,
         height: payload.height || Math.round(NORMAL_PREVIEW_WIDTH * 9 / 16)
       };
       thumbCache.set(cacheKey, entry);
       if (isVisible && previewEnabled && lastHoveredTime >= 0) {
+        const step = quantizeStepSeconds(duration2);
         const delta = Math.abs(payload.time - lastHoveredTime);
-        const maxTolerance = Math.max(2.5, duration2 * 0.015);
-        if (delta <= maxTolerance || !imgEl?.getAttribute("src")) {
+        const maxTolerance = Math.max(step * 1.25, Math.min(15, duration2 * 5e-3));
+        const hoveredQTime = quantizeTime(lastHoveredTime, duration2);
+        if (qTime === hoveredQTime || delta <= maxTolerance) {
           applyThumbToDom(entry);
         }
       }
@@ -5800,6 +5883,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
 #enhanced[data-show="plugins"] > .enhanced-category:not([data-category="plugins"]),
 #enhanced[data-show="marketplace"] > .enhanced-category:not([data-category="marketplace"]),
 #enhanced[data-show="player"] > .enhanced-category:not([data-category="player"]),
+#enhanced[data-show="general"] > .enhanced-category:not([data-category="general"]),
 #enhanced[data-show="server"] > .enhanced-category:not([data-category="server"]),
 #enhanced[data-show="preferences"] > .enhanced-category:not([data-category="preferences"]),
 #enhanced[data-show="updates"] > .enhanced-category:not([data-category="updates"]) { display: none; }
@@ -5879,6 +5963,27 @@ Please place server.js in the folder or start Stremio Service. Would you like to
 }
 .enhanced-option-content .button:hover,
 .enhanced-button:hover { background: var(--accent-color, var(--primary-accent-color, #7b5bf5)); }
+
+.enhanced-select {
+    padding: 0.5rem 0.9rem;
+    border-radius: var(--border-radius, 0.5rem);
+    background: var(--surface-background-color, var(--overlay-color, rgba(255, 255, 255, 0.08)));
+    color: var(--foreground-color-primary, var(--primary-foreground-color, #fff));
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 0.95rem;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.2s, background-color 0.2s;
+}
+.enhanced-select:hover,
+.enhanced-select:focus {
+    border-color: var(--accent-color, var(--primary-accent-color, #7b5bf5));
+}
+.enhanced-select option {
+    background-color: #161522;
+    color: #fff;
+}
 
 .enhanced-link {
     display: block;
@@ -6057,6 +6162,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   var PREFERENCES_ICON = `<svg class="icon-TzPrK" style="width: 1.25rem; height: 1.25rem; fill: currentcolor;" viewBox="0 0 24 24">
     <path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"></path>
 </svg>`;
+  var GENERAL_ICON = PREFERENCES_ICON;
   var TWO_COLUMNS_ICON = `<svg viewBox="0 0 24 24" style="width: 1.15rem; height: 1.15rem; fill: currentcolor;">
     <rect x="3" y="4" width="8" height="7" rx="1.5"></rect>
     <rect x="13" y="4" width="8" height="7" rx="1.5"></rect>
@@ -6074,6 +6180,157 @@ Please place server.js in the folder or start Stremio Service. Would you like to
   var NARROW_LIST_ICON = `<svg viewBox="0 0 24 24" style="width: 1.15rem; height: 1.15rem; fill: none; stroke: currentcolor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;">
     <path d="M10 5v14M14 5v14M2 12h5M5 9l3 3-3 3M22 12h-5M19 9l-3 3 3 3"></path>
 </svg>`;
+
+  // src/settings/enhancedSettings.ts
+  var discordRpcEnabled = true;
+  var handlersInitialized = false;
+  var pendingExports = /* @__PURE__ */ new Map();
+  var pendingImports = /* @__PURE__ */ new Map();
+  function isDiscordRpcEnabled() {
+    return discordRpcEnabled;
+  }
+  function syncDiscordRpcToggle() {
+    const toggle = document.getElementById("discordrpcToggle");
+    if (!toggle) return;
+    toggle.classList.toggle("checked", discordRpcEnabled);
+    toggle.setAttribute("aria-checked", discordRpcEnabled ? "true" : "false");
+  }
+  function syncDiscordRpcToCore(enabled) {
+    try {
+      const getState = getActiveGetState();
+      const dispatch = getActiveDispatch();
+      const settings = getState?.("ctx")?.profile?.settings;
+      if (settings && dispatch && settings.discordRpcEnabled !== enabled) {
+        dispatch({
+          action: "Ctx",
+          args: {
+            action: "UpdateSettings",
+            args: {
+              ...settings,
+              discordRpcEnabled: enabled
+            }
+          }
+        });
+      }
+    } catch (_) {
+    }
+  }
+  function updateEnhancedSettingsData(data) {
+    if (typeof data.discordRpc === "boolean") {
+      discordRpcEnabled = data.discordRpc;
+      syncDiscordRpcToggle();
+    }
+  }
+  function setDiscordRpc(enabled) {
+    discordRpcEnabled = enabled;
+    syncDiscordRpcToggle();
+    postEnhancedMessage("setDiscordRpc", { enabled });
+    syncDiscordRpcToCore(enabled);
+  }
+  function setupSettingsTransferHandlers() {
+    if (handlersInitialized) return;
+    handlersInitialized = true;
+    window.__receiveExportSettingsResult = function(id, result) {
+      const resolve = pendingExports.get(id);
+      if (resolve) {
+        pendingExports.delete(id);
+        resolve(result);
+      }
+    };
+    window.__receiveImportSettingsResult = function(id, result) {
+      const resolve = pendingImports.get(id);
+      if (resolve) {
+        pendingImports.delete(id);
+        resolve(result);
+      }
+    };
+  }
+  function collectPluginSettingsFromStorage() {
+    const pluginSettings = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith("plugin_setting:")) continue;
+        const raw = localStorage.getItem(key);
+        if (raw === null) continue;
+        try {
+          pluginSettings[key] = JSON.parse(raw);
+        } catch (_) {
+          pluginSettings[key] = raw;
+        }
+      }
+    } catch (_) {
+    }
+    return pluginSettings;
+  }
+  function applyPluginSettingsToStorage(pluginSettings) {
+    if (!pluginSettings || typeof pluginSettings !== "object") return;
+    try {
+      for (const [key, value] of Object.entries(pluginSettings)) {
+        if (!key.startsWith("plugin_setting:")) continue;
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (_) {
+          localStorage.setItem(key, String(value));
+        }
+      }
+    } catch (_) {
+    }
+  }
+  function exportEnhancedSetup() {
+    setupSettingsTransferHandlers();
+    const id = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const pluginSettings = collectPluginSettingsFromStorage();
+    return new Promise((resolve) => {
+      pendingExports.set(id, (result) => {
+        if (result?.ok) {
+          modalManager.showToast(
+            "settings-export",
+            "Setup Exported",
+            `Saved setup to ${result.path || "settings file"}.`,
+            "success"
+          );
+        } else if (!result?.cancelled) {
+          modalManager.showToast(
+            "settings-export-err",
+            "Export Failed",
+            result?.error || "Could not export settings.",
+            "fail"
+          );
+        }
+        resolve();
+      });
+      postEnhancedMessage("exportSettings", { id, pluginSettings });
+    });
+  }
+  function importEnhancedSetup() {
+    setupSettingsTransferHandlers();
+    const id = `imp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve) => {
+      pendingImports.set(id, (result) => {
+        if (result?.ok) {
+          applyPluginSettingsToStorage(result.pluginSettings);
+          syncDiscordRpcToggle();
+          syncDiscordRpcToCore(discordRpcEnabled);
+          modalManager.showToast(
+            "settings-import",
+            "Setup Imported",
+            "Settings imported successfully. Reload if plugin changes require restart.",
+            "success"
+          );
+        } else if (!result?.cancelled) {
+          modalManager.showToast(
+            "settings-import-err",
+            "Import Failed",
+            result?.error || "Could not import settings.",
+            "fail"
+          );
+        }
+        resolve();
+      });
+      postEnhancedMessage("importSettings", { id });
+    });
+  }
 
   // src/components/settings/settingsInjector.ts
   var SELECTORS = {
@@ -6335,6 +6592,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
         { id: "plugins", label: "Plugins", icon: PLUGIN_ICON },
         { id: "marketplace", label: "Marketplace", icon: MARKETPLACE_ICON },
         { id: "player", label: "Player", icon: PLAYER_ICON },
+        { id: "general", label: "General", icon: GENERAL_ICON },
         { id: "server", label: "Streaming Server", icon: SERVER_ICON },
         { id: "preferences", label: "Preferences", icon: PREFERENCES_ICON },
         { id: "updates", label: "Client Updates", icon: UPDATE_ICON }
@@ -6468,6 +6726,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       thumbToggle.appendChild(thumbKnob);
       const onToggleThumbPreview = () => {
         const next = !isThumbnailPreviewEnabled();
+        setThumbnailPreviewEnabledLocal(next);
         thumbToggle.classList.toggle("checked", next);
         thumbToggle.setAttribute("aria-checked", next ? "true" : "false");
         postEnhancedMessage("setThumbnailPreview", { enabled: next });
@@ -6483,6 +6742,87 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       thumbOption.appendChild(thumbHeading);
       thumbOption.appendChild(thumbContent);
       playerCategory.appendChild(thumbOption);
+      const thumbSizeOption = document.createElement("div");
+      thumbSizeOption.className = "enhanced-option";
+      const thumbSizeHeading = document.createElement("div");
+      thumbSizeHeading.className = "enhanced-option-heading";
+      const thumbSizeLabel = document.createElement("div");
+      thumbSizeLabel.className = "enhanced-option-label";
+      thumbSizeLabel.textContent = "Thumbnail Preview Size";
+      const thumbSizeDesc = document.createElement("div");
+      thumbSizeDesc.className = "enhanced-option-description";
+      thumbSizeDesc.textContent = "Width of the seek-bar preview popup in standard player mode.";
+      thumbSizeHeading.appendChild(thumbSizeLabel);
+      thumbSizeHeading.appendChild(thumbSizeDesc);
+      const thumbSizeContent = document.createElement("div");
+      thumbSizeContent.className = "enhanced-option-content";
+      const thumbSizeSelect = document.createElement("select");
+      thumbSizeSelect.id = "thumbnailpreviewSizeSelect";
+      thumbSizeSelect.className = "enhanced-select";
+      thumbSizeSelect.setAttribute("title", "Thumbnail Preview Size");
+      [
+        { value: "160", label: "Small (160px)" },
+        { value: "240", label: "Medium (240px)" },
+        { value: "320", label: "Large (320px)" }
+      ].forEach((optData) => {
+        const opt = document.createElement("option");
+        opt.value = optData.value;
+        opt.textContent = optData.label;
+        thumbSizeSelect.appendChild(opt);
+      });
+      thumbSizeSelect.value = String(getThumbnailPreviewSize());
+      thumbSizeSelect.addEventListener("change", () => {
+        const parsed = Number(thumbSizeSelect.value);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          postEnhancedMessage("setThumbnailPreviewSize", { size: parsed });
+        }
+      });
+      thumbSizeContent.appendChild(thumbSizeSelect);
+      thumbSizeOption.appendChild(thumbSizeHeading);
+      thumbSizeOption.appendChild(thumbSizeContent);
+      playerCategory.appendChild(thumbSizeOption);
+      const precacheOption = document.createElement("div");
+      precacheOption.className = "enhanced-option";
+      const precacheHeading = document.createElement("div");
+      precacheHeading.className = "enhanced-option-heading";
+      const precacheLabel = document.createElement("div");
+      precacheLabel.className = "enhanced-option-label";
+      precacheLabel.textContent = "Pre-cache Thumbnails";
+      const precacheDesc = document.createElement("div");
+      precacheDesc.className = "enhanced-option-description";
+      precacheDesc.textContent = "Pre-load sparse preview frames in the background on direct/HTTP streams for instant scrubbing (skipped for P2P torrents).";
+      precacheHeading.appendChild(precacheLabel);
+      precacheHeading.appendChild(precacheDesc);
+      const precacheContent = document.createElement("div");
+      precacheContent.className = "enhanced-option-content";
+      const precacheToggle = document.createElement("div");
+      precacheToggle.id = "thumbnailprecacheToggle";
+      precacheToggle.setAttribute("tabindex", "0");
+      precacheToggle.setAttribute("role", "switch");
+      precacheToggle.setAttribute("title", "Pre-cache Thumbnails");
+      precacheToggle.className = `toggle-container-lZfHP button-container-zVLH6${isThumbnailPrecacheEnabled() ? " checked" : ""}`;
+      precacheToggle.setAttribute("aria-checked", isThumbnailPrecacheEnabled() ? "true" : "false");
+      precacheToggle.style.cssText = "outline: none; cursor: pointer;";
+      const precacheKnob = document.createElement("div");
+      precacheKnob.className = "toggle-toOWM";
+      precacheToggle.appendChild(precacheKnob);
+      const onToggleThumbPrecache = () => {
+        const next = !isThumbnailPrecacheEnabled();
+        precacheToggle.classList.toggle("checked", next);
+        precacheToggle.setAttribute("aria-checked", next ? "true" : "false");
+        postEnhancedMessage("setThumbnailPrecache", { enabled: next });
+      };
+      precacheToggle.addEventListener("click", onToggleThumbPrecache);
+      precacheToggle.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggleThumbPrecache();
+        }
+      });
+      precacheContent.appendChild(precacheToggle);
+      precacheOption.appendChild(precacheHeading);
+      precacheOption.appendChild(precacheContent);
+      playerCategory.appendChild(precacheOption);
       const chapterOption = document.createElement("div");
       chapterOption.className = "enhanced-option";
       const chapterHeading = document.createElement("div");
@@ -6549,6 +6889,74 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       shadersGrid.id = "enhanced-shaders-grid";
       playerCategory.appendChild(shadersGrid);
       page.appendChild(playerCategory);
+      const generalCategory = createCategory("enhanced-general-category", "general", "General", sampleGroup);
+      const discordOption = document.createElement("div");
+      discordOption.className = "enhanced-option";
+      const discordHeading = document.createElement("div");
+      discordHeading.className = "enhanced-option-heading";
+      const discordLabel = document.createElement("div");
+      discordLabel.className = "enhanced-option-label";
+      discordLabel.textContent = "Discord Rich Presence";
+      const discordDesc = document.createElement("div");
+      discordDesc.className = "enhanced-option-description";
+      discordDesc.textContent = "Show what you are watching on your Discord profile.";
+      discordHeading.appendChild(discordLabel);
+      discordHeading.appendChild(discordDesc);
+      const discordContent = document.createElement("div");
+      discordContent.className = "enhanced-option-content";
+      const discordToggle = document.createElement("div");
+      discordToggle.id = "discordrpcToggle";
+      discordToggle.setAttribute("tabindex", "0");
+      discordToggle.setAttribute("role", "switch");
+      discordToggle.setAttribute("title", "Discord Rich Presence");
+      discordToggle.className = `toggle-container-lZfHP button-container-zVLH6${isDiscordRpcEnabled() ? " checked" : ""}`;
+      discordToggle.setAttribute("aria-checked", isDiscordRpcEnabled() ? "true" : "false");
+      discordToggle.style.cssText = "outline: none; cursor: pointer;";
+      const discordKnob = document.createElement("div");
+      discordKnob.className = "toggle-toOWM";
+      discordToggle.appendChild(discordKnob);
+      const onToggleDiscordRpc = () => {
+        setDiscordRpc(!isDiscordRpcEnabled());
+      };
+      discordToggle.addEventListener("click", onToggleDiscordRpc);
+      discordToggle.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggleDiscordRpc();
+        }
+      });
+      discordContent.appendChild(discordToggle);
+      discordOption.appendChild(discordHeading);
+      discordOption.appendChild(discordContent);
+      generalCategory.appendChild(discordOption);
+      const backupOption = document.createElement("div");
+      backupOption.className = "enhanced-option";
+      const backupHeading = document.createElement("div");
+      backupHeading.className = "enhanced-option-heading";
+      const backupLabel = document.createElement("div");
+      backupLabel.className = "enhanced-option-label";
+      backupLabel.textContent = "Backup & Restore";
+      const backupDesc = document.createElement("div");
+      backupDesc.className = "enhanced-option-description";
+      backupDesc.textContent = "Export or import settings.json along with saved plugin settings.";
+      backupHeading.appendChild(backupLabel);
+      backupHeading.appendChild(backupDesc);
+      const backupContent = document.createElement("div");
+      backupContent.className = "enhanced-option-content";
+      const exportBtn = createOptionButton("exportsettingsBtn", "Export Setup");
+      exportBtn.onclick = () => {
+        exportEnhancedSetup();
+      };
+      const importBtn = createOptionButton("importsettingsBtn", "Import Setup");
+      importBtn.onclick = () => {
+        importEnhancedSetup();
+      };
+      backupContent.appendChild(exportBtn);
+      backupContent.appendChild(importBtn);
+      backupOption.appendChild(backupHeading);
+      backupOption.appendChild(backupContent);
+      generalCategory.appendChild(backupOption);
+      page.appendChild(generalCategory);
       const serverCategory = createCategory("enhanced-server-category", "server", "Streaming Server", sampleGroup);
       const openServerBtn = createOptionButton("openserverfolderBtn", "Open Server Folder");
       openServerBtn.setAttribute("title", "Open Streaming Server Folder");
@@ -6815,6 +7223,9 @@ Please place server.js in the folder or start Stremio Service. Would you like to
         window.StremioEnhancedAPI.togglePlugin(fileName, enabled);
       });
       syncThumbnailPreviewToggle();
+      syncThumbnailPrecacheToggle();
+      syncThumbnailPreviewSizeSelect();
+      syncDiscordRpcToggle();
       syncChapterMarkersToggle();
       syncShaderSettingsUI();
       syncShellPreferencesUI();
@@ -6845,6 +7256,75 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     });
   }
 
+  // src/navigation/keyboardNavFix.ts
+  var STYLE_ID = "stremio-enhanced-spatial-nav-fix";
+  var PATCH_POLL_INTERVAL_MS = 100;
+  var PATCH_TIMEOUT_MS = 15e3;
+  var initialized7 = false;
+  var patched = false;
+  function isCandidateVisibleForSpatialNav(el) {
+    if (!(el instanceof Element)) return false;
+    if (el.getClientRects().length === 0) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 && rect.height <= 0) return false;
+    const style = window.getComputedStyle(el);
+    if (style.visibility === "hidden" || style.visibility === "collapse" || style.opacity === "0") {
+      return false;
+    }
+    return true;
+  }
+  function tryPatchSpatialNavigationSearch() {
+    if (patched) return true;
+    const proto = Element.prototype;
+    const orig = proto.spatialNavigationSearch;
+    if (typeof orig !== "function") return false;
+    if (orig.__isEnhancedPatched) {
+      patched = true;
+      return true;
+    }
+    const wrapped = function(dir, opts) {
+      if (opts && Array.isArray(opts.candidates)) {
+        const filtered = opts.candidates.filter(isCandidateVisibleForSpatialNav);
+        opts = { ...opts, candidates: filtered };
+      }
+      return orig.call(this, dir, opts);
+    };
+    wrapped.__isEnhancedPatched = true;
+    proto.spatialNavigationSearch = wrapped;
+    patched = true;
+    return true;
+  }
+  function injectSpatialNavStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
+*, *::before, *::after {
+    --spatial-navigation-action: focus !important;
+}
+`;
+    (document.head || document.documentElement).appendChild(style);
+  }
+  function setupKeyboardNavigationFix() {
+    if (initialized7) return;
+    initialized7 = true;
+    injectSpatialNavStyle();
+    if (tryPatchSpatialNavigationSearch()) return;
+    const onReady = () => {
+      injectSpatialNavStyle();
+      tryPatchSpatialNavigationSearch();
+    };
+    window.addEventListener("DOMContentLoaded", onReady, { once: true });
+    window.addEventListener("load", onReady, { once: true });
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      injectSpatialNavStyle();
+      if (tryPatchSpatialNavigationSearch() || Date.now() - startedAt >= PATCH_TIMEOUT_MS) {
+        clearInterval(timer);
+      }
+    }, PATCH_POLL_INTERVAL_MS);
+  }
+
   // src/index.ts
   (function() {
     "use strict";
@@ -6853,6 +7333,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     window.__STREMIO_SHELL__ = true;
     console.log("[Enhanced] Stremio Enhanced initialized.");
     setupPermanentCore();
+    setupKeyboardNavigationFix();
     setupLogger();
     setupFetchInterceptor();
     setupEnhancedApi();
@@ -6864,6 +7345,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
     setupShaderControls();
     setupStatsOverlay();
     setupChapterMarkers();
+    setupSettingsTransferHandlers();
     injectFallbackStyles();
     let currentData = {
       plugins: [],
@@ -6881,6 +7363,7 @@ Please place server.js in the folder or start Stremio Service. Would you like to
       updateThumbnailPreviewData(data);
       updateShaderControlsData(data);
       updateChapterMarkersData(data);
+      updateEnhancedSettingsData(data);
       updateShellPreferencesData(data);
       if (data.serverStatus) {
         updateServerManagerData(data.serverStatus);

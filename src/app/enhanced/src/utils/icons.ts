@@ -26,6 +26,8 @@ export const PREFERENCES_ICON = `<svg class="icon-TzPrK" style="width: 1.25rem; 
     <path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"></path>
 </svg>`;
 
+export const GENERAL_ICON = PREFERENCES_ICON;
+
 export const TWO_COLUMNS_ICON = `<svg viewBox="0 0 24 24" style="width: 1.15rem; height: 1.15rem; fill: currentcolor;">
     <rect x="3" y="4" width="8" height="7" rx="1.5"></rect>
     <rect x="13" y="4" width="8" height="7" rx="1.5"></rect>

@@ -218,6 +218,21 @@ impl Window {
             .glob("*.conf");
         self.imp().choose_file(filter)
     }
+
+    pub fn choose_export_backup_file(&self) -> impl Future<Output = Option<PathBuf>> + 'static {
+        let filter = FileFilter::new("JSON Files")
+            .mimetype("application/json")
+            .glob("*.json");
+        self.imp()
+            .save_file(filter, "stremio-enhanced-settings.json")
+    }
+
+    pub fn choose_import_backup_file(&self) -> impl Future<Output = Option<PathBuf>> + 'static {
+        let filter = FileFilter::new("JSON Files")
+            .mimetype("application/json")
+            .glob("*.json");
+        self.imp().choose_file(filter)
+    }
 }
 
 fn graphics_offload(widget: &impl IsA<Widget>) -> gtk::GraphicsOffload {

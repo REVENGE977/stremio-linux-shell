@@ -17,6 +17,7 @@ export const SETTINGS_STYLES = `
 #enhanced[data-show="plugins"] > .enhanced-category:not([data-category="plugins"]),
 #enhanced[data-show="marketplace"] > .enhanced-category:not([data-category="marketplace"]),
 #enhanced[data-show="player"] > .enhanced-category:not([data-category="player"]),
+#enhanced[data-show="general"] > .enhanced-category:not([data-category="general"]),
 #enhanced[data-show="server"] > .enhanced-category:not([data-category="server"]),
 #enhanced[data-show="preferences"] > .enhanced-category:not([data-category="preferences"]),
 #enhanced[data-show="updates"] > .enhanced-category:not([data-category="updates"]) { display: none; }
@@ -96,6 +97,27 @@ export const SETTINGS_STYLES = `
 }
 .enhanced-option-content .button:hover,
 .enhanced-button:hover { background: var(--accent-color, var(--primary-accent-color, #7b5bf5)); }
+
+.enhanced-select {
+    padding: 0.5rem 0.9rem;
+    border-radius: var(--border-radius, 0.5rem);
+    background: var(--surface-background-color, var(--overlay-color, rgba(255, 255, 255, 0.08)));
+    color: var(--foreground-color-primary, var(--primary-foreground-color, #fff));
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 0.95rem;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.2s, background-color 0.2s;
+}
+.enhanced-select:hover,
+.enhanced-select:focus {
+    border-color: var(--accent-color, var(--primary-accent-color, #7b5bf5));
+}
+.enhanced-select option {
+    background-color: #161522;
+    color: #fff;
+}
 
 .enhanced-link {
     display: block;
