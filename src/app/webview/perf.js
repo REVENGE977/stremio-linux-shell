@@ -47,12 +47,17 @@
 
     const STYLE_ID = 'stremio-linux-perf-style';
     const OFFSCREEN_CLASS = 'stremio-linux-row-offscreen';
+    const OFFSCREEN_ITEM_CLASS = 'stremio-linux-item-offscreen';
     const ROOT_MARGIN = '150px 0px 150px 0px';
+    const HORIZONTAL_ROOT_MARGIN = '0px 300px 0px 300px';
 
     const PREFIXES = [
         'meta-row-container-',
         'meta-row-placeholder-container-',
+        'meta-items-container-',
+        'scrollable-',
         'meta-item-container-',
+        'title-item-',
         'poster-container-',
         'poster-image-layer-',
         'poster-image-',
@@ -68,9 +73,14 @@
         'button-container-',
         'nav-tab-button-container-',
         'vertical-nav-bar-container-',
+        'horizontal-nav-bar-container-',
         'board-content-',
         'menu-toggle-',
+        'scroll-controls-',
+        'scroll-button-',
+        'see-all-container-',
         'spotlight-',
+        'pager-',
         'sentinel-',
         'backdrop-',
         'image-',
@@ -90,6 +100,9 @@
         'button-container-',
         'nav-tab-button-container-',
         'menu-toggle-',
+        'scroll-controls-',
+        'scroll-button-',
+        'see-all-container-',
     ];
 
     const discovered = {};
@@ -103,6 +116,7 @@
     const scannedSheets = new WeakSet();
     let lastStyleKey = '';
     let rowSelector = '';
+    let scrollableRowSelector = '';
     let itemSelector = '';
     let domObserver = null;
     let scanTimer = null;
@@ -110,8 +124,10 @@
     // Per-scroll-root IntersectionObservers so rootMargin applies inside the
     // actual scrollable container (e.g. .board-content-*) rather than only viewport.
     const observersByRoot = new WeakMap();
+    const horizontalObserversByRoot = new WeakMap();
     let viewportObserver = null;
     const observedElements = new WeakSet();
+    const observedHorizontalItems = new WeakSet();
 
     function recordClass(cls) {
         for (let p = 0; p < PREFIXES.length; p++) {
@@ -142,6 +158,76 @@
         return found;
     }
 
+    function scanRuleList(rules) {
+        let foundNew = false;
+        if (!rules) return false;
+        for (let j = 0; j < rules.length; j++) {
+            const rule = rules[j];
+            const sel = rule.selectorText;
+            if (sel) {
+                const style = rule.style;
+                if (style) {
+                    const bf = style.backdropFilter || style.webkitBackdropFilter;
+                    if (bf && bf !== 'none' && !sel.includes('[')) {
+                        if (!backdropFilterSelectors.has(sel)) {
+                            backdropFilterSelectors.add(sel);
+                            foundNew = true;
+                        }
+                    }
+                    if (
+                        style.animationName &&
+                        style.animationName !== 'none' &&
+                        sel.includes('.segment-') &&
+                        sel.includes('.fill-')
+                    ) {
+                        if (!spotlightFillSelectors.has(sel)) {
+                            spotlightFillSelectors.add(sel);
+                            foundNew = true;
+                        }
+                    }
+                    if (
+                        sel.includes('.hovered') &&
+                        (sel.includes('.meta-item-container-') || sel.includes('.title-item-'))
+                    ) {
+                        const parts = sel.split(',');
+                        const hoverParts = [];
+                        for (let p = 0; p < parts.length; p++) {
+                            const part = parts[p].trim();
+                            if (part.includes('.hovered')) {
+                                hoverParts.push(part.replace(/\.hovered\b/g, ':hover'));
+                            }
+                        }
+                        if (hoverParts.length > 0 && style.cssText) {
+                            const hoverRule = `${hoverParts.join(', ')} { ${style.cssText} }`;
+                            if (!posterHoverRules.has(hoverRule)) {
+                                posterHoverRules.add(hoverRule);
+                                foundNew = true;
+                            }
+                        }
+                    }
+                }
+
+                const matches = sel.match(/\.[a-zA-Z0-9_-]+/g);
+                if (matches) {
+                    for (let k = 0; k < matches.length; k++) {
+                        if (recordClass(matches[k].slice(1))) {
+                            foundNew = true;
+                        }
+                    }
+                }
+            }
+
+            // Recurse into grouping rules (@media, @supports, @layer, etc.) so
+            // responsive/reduced-motion transition and layout classes are discovered.
+            if (rule.cssRules && rule.cssRules.length > 0) {
+                if (scanRuleList(rule.cssRules)) {
+                    foundNew = true;
+                }
+            }
+        }
+        return foundNew;
+    }
+
     function discoverExactClasses() {
         let foundNew = false;
         try {
@@ -162,57 +248,8 @@
                 }
                 if (!rules || rules.length === 0) continue;
                 scannedSheets.add(sheet);
-                for (let j = 0; j < rules.length; j++) {
-                    const rule = rules[j];
-                    const sel = rule.selectorText;
-                    if (!sel) continue;
-
-                    const style = rule.style;
-                    if (style) {
-                        const bf = style.backdropFilter || style.webkitBackdropFilter;
-                        if (bf && bf !== 'none' && !sel.includes('[')) {
-                            if (!backdropFilterSelectors.has(sel)) {
-                                backdropFilterSelectors.add(sel);
-                                foundNew = true;
-                            }
-                        }
-                        if (
-                            style.animationName &&
-                            style.animationName !== 'none' &&
-                            sel.includes('.segment-') &&
-                            sel.includes('.fill-')
-                        ) {
-                            if (!spotlightFillSelectors.has(sel)) {
-                                spotlightFillSelectors.add(sel);
-                                foundNew = true;
-                            }
-                        }
-                        if (sel.includes('.meta-item-container-') && sel.includes('.hovered')) {
-                            const parts = sel.split(',');
-                            const hoverParts = [];
-                            for (let p = 0; p < parts.length; p++) {
-                                const part = parts[p].trim();
-                                if (part.includes('.hovered')) {
-                                    hoverParts.push(part.replace(/\.hovered\b/g, ':hover'));
-                                }
-                            }
-                            if (hoverParts.length > 0 && style.cssText) {
-                                const hoverRule = `${hoverParts.join(', ')} { ${style.cssText} }`;
-                                if (!posterHoverRules.has(hoverRule)) {
-                                    posterHoverRules.add(hoverRule);
-                                    foundNew = true;
-                                }
-                            }
-                        }
-                    }
-
-                    const matches = sel.match(/\.[a-zA-Z0-9_-]+/g);
-                    if (!matches) continue;
-                    for (let k = 0; k < matches.length; k++) {
-                        if (recordClass(matches[k].slice(1))) {
-                            foundNew = true;
-                        }
-                    }
+                if (scanRuleList(rules)) {
+                    foundNew = true;
                 }
             }
         } catch (_) {}
@@ -257,9 +294,13 @@
         const metaItemSel = toSelector(discovered['meta-item-container-']);
         const menuLabelSel = toSelector(discovered['menu-label-container-']);
         const vNavSel = toSelector(discovered['vertical-nav-bar-container-']);
+        const hNavSel = toSelector(discovered['horizontal-nav-bar-container-']);
         const boardContentSel = toSelector(discovered['board-content-']);
+        const metaItemsClasses = [...discovered['meta-items-container-']];
+        const scrollableClasses = [...discovered['scrollable-']];
         const sentinelClasses = [...discovered['sentinel-']];
         const spotlightClasses = [...discovered['spotlight-']];
+        const pagerClasses = [...discovered['pager-']];
         const backdropClasses = [...discovered['backdrop-']];
         const imageClasses = [...discovered['image-']];
 
@@ -278,8 +319,23 @@
 
         rowSelector = rowClasses.map((c) => '.' + c).join(',');
         itemSelector = metaItemSel;
+        if (metaItemsClasses.length > 0 && scrollableClasses.length > 0) {
+            const pairs = [];
+            for (let i = 0; i < metaItemsClasses.length; i++) {
+                for (let j = 0; j < scrollableClasses.length; j++) {
+                    pairs.push(`.${metaItemsClasses[i]}.${scrollableClasses[j]}`);
+                    if (pairs.length >= 32) break;
+                }
+                if (pairs.length >= 32) break;
+            }
+            scrollableRowSelector = pairs.join(',');
+        } else if (scrollableClasses.length > 0) {
+            scrollableRowSelector = scrollableClasses.map((c) => '.' + c).join(',');
+        } else {
+            scrollableRowSelector = '';
+        }
 
-        const key = `${rowClasses.length}|${noTransClasses.length}|${discovered['poster-image-'].size}|${spotlightClasses.length}|${backdropFilterSelectors.size}|${spotlightFillSelectors.size}|${posterHoverRules.size}|${discovered['vertical-nav-bar-container-'].size}|${discovered['board-content-'].size}`;
+        const key = `${rowClasses.length}|${noTransClasses.length}|${discovered['poster-image-'].size}|${spotlightClasses.length}|${pagerClasses.length}|${backdropFilterSelectors.size}|${spotlightFillSelectors.size}|${posterHoverRules.size}|${discovered['vertical-nav-bar-container-'].size}|${discovered['horizontal-nav-bar-container-'].size}|${discovered['board-content-'].size}|${metaItemsClasses.length}|${scrollableClasses.length}`;
         const existingStyle = document.getElementById(STYLE_ID);
         if (key === lastStyleKey && existingStyle) return;
         lastStyleKey = key;
@@ -299,8 +355,10 @@
                 rules.push(`${nonSpotlightRows.map((c) => '.' + c).join(',')} { contain: layout style; }`);
             }
         }
+        // Isolate each visible poster card on its own compositing layer so hover/unhover
+        // only repaints that card instead of invalidating the row's 512x512 backing store tiles.
         if (metaItemSel) {
-            rules.push(`${metaItemSel} { contain: style; }`);
+            rules.push(`${metaItemSel} { contain: layout style; transform: translateZ(0); }`);
         }
         if (posterContainerSel) {
             rules.push(`${posterContainerSel} { contain: layout style paint; }`);
@@ -324,13 +382,33 @@
         if (menuLabelSel) {
             rules.push(`${menuLabelSel} { right: 0 !important; transform: none !important; }`);
         }
-        // Isolate the left sidebar on its own tiny GPU layer and contain the Board scroll
-        // area so hovering sidebar tabs never invalidates or repaints Board posters.
+        // Isolate the nav bars and Spotlight hero on their own GPU layers and contain the
+        // Board scroll area so hovering nav items or animating the Spotlight pager never
+        // invalidates or repaints Board posters.
         if (vNavSel) {
             rules.push(`${vNavSel} { contain: layout style paint; transform: translateZ(0); }`);
         }
+        if (hNavSel) {
+            rules.push(`${hNavSel} { contain: layout style paint; transform: translateZ(0); }`);
+        }
         if (boardContentSel) {
             rules.push(`${boardContentSel} { contain: layout style paint; }`);
+        }
+        if (spotlightClasses.length > 0) {
+            rules.push(`${spotlightClasses.map((c) => '.' + c).join(',')} { contain: layout style paint; }`);
+            if (pagerClasses.length > 0) {
+                const spPagerSels = [];
+                for (const s of spotlightClasses) {
+                    for (const p of pagerClasses) {
+                        spPagerSels.push(`.${s} .${p}`);
+                        if (spPagerSels.length >= 32) break;
+                    }
+                    if (spPagerSels.length >= 32) break;
+                }
+                if (spPagerSels.length > 0) {
+                    rules.push(`${spPagerSels.join(',')} { contain: layout style paint; transform: translateZ(0); }`);
+                }
+            }
         }
 
         rules.push(`.${OFFSCREEN_CLASS} { box-sizing: border-box !important; }`);
@@ -340,6 +418,9 @@
         } else {
             rules.push(`.${OFFSCREEN_CLASS} > * { display: none !important; }`);
         }
+        // Ensure horizontally off-screen poster placeholders allocate zero GPU layers.
+        rules.push(`.${OFFSCREEN_ITEM_CLASS} { box-sizing: border-box !important; transform: none !important; }`);
+        rules.push(`.${OFFSCREEN_ITEM_CLASS} > * { display: none !important; }`);
 
         // Mirror MetaItem `.hovered` rules onto native CSS `:hover` so poster hovering
         // runs entirely in WebKit C++ without React `useHover` setState re-renders.
@@ -444,6 +525,38 @@
         }
     }
 
+    function handleHorizontalIntersections(entries) {
+        const toShow = [];
+        const toHide = [];
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            const el = entry.target;
+            if (entry.isIntersecting) {
+                if (el.classList.contains(OFFSCREEN_ITEM_CLASS)) {
+                    toShow.push(el);
+                }
+            } else if (!el.classList.contains(OFFSCREEN_ITEM_CLASS)) {
+                const w = entry.boundingClientRect.width;
+                const h = Math.round(entry.boundingClientRect.height);
+                // Ignore items inside vertically-hidden off-screen rows so they aren't collapsed.
+                if (w === 0 && h === 0) continue;
+                if (h >= 40) {
+                    toHide.push([el, h]);
+                }
+            }
+        }
+        for (let i = 0; i < toShow.length; i++) {
+            const el = toShow[i];
+            el.classList.remove(OFFSCREEN_ITEM_CLASS);
+            el.style.minHeight = '';
+        }
+        for (let i = 0; i < toHide.length; i++) {
+            const [el, h] = toHide[i];
+            el.style.minHeight = h + 'px';
+            el.classList.add(OFFSCREEN_ITEM_CLASS);
+        }
+    }
+
     function getObserverForRoot(root) {
         if (!root) {
             if (!viewportObserver) {
@@ -463,6 +576,19 @@
                 threshold: 0,
             });
             observersByRoot.set(root, obs);
+        }
+        return obs;
+    }
+
+    function getHorizontalObserverForRoot(root) {
+        let obs = horizontalObserversByRoot.get(root);
+        if (!obs) {
+            obs = new IntersectionObserver(handleHorizontalIntersections, {
+                root: root,
+                rootMargin: HORIZONTAL_ROOT_MARGIN,
+                threshold: 0,
+            });
+            horizontalObserversByRoot.set(root, obs);
         }
         return obs;
     }
@@ -491,19 +617,36 @@
     function scanTargets() {
         ensureExactPerfCss();
 
-        if (isRowRoute() && rowSelector) {
-            const rows = document.querySelectorAll(rowSelector);
-            let cachedRoot;
-            let hasCachedRoot = false;
-            for (let i = 0; i < rows.length; i++) {
-                const row = rows[i];
-                if (observedElements.has(row)) continue;
-                observedElements.add(row);
-                if (!hasCachedRoot) {
-                    cachedRoot = findScrollParent(row);
-                    hasCachedRoot = true;
+        if (isRowRoute()) {
+            if (rowSelector) {
+                const rows = document.querySelectorAll(rowSelector);
+                let cachedRoot;
+                let hasCachedRoot = false;
+                for (let i = 0; i < rows.length; i++) {
+                    const row = rows[i];
+                    if (observedElements.has(row)) continue;
+                    observedElements.add(row);
+                    if (!hasCachedRoot) {
+                        cachedRoot = findScrollParent(row);
+                        hasCachedRoot = true;
+                    }
+                    getObserverForRoot(cachedRoot).observe(row);
                 }
-                getObserverForRoot(cachedRoot).observe(row);
+            }
+            if (scrollableRowSelector && itemSelector) {
+                const scrollers = document.querySelectorAll(scrollableRowSelector);
+                for (let i = 0; i < scrollers.length; i++) {
+                    const scroller = scrollers[i];
+                    const items = scroller.querySelectorAll(itemSelector);
+                    if (items.length === 0) continue;
+                    const hObs = getHorizontalObserverForRoot(scroller);
+                    for (let j = 0; j < items.length; j++) {
+                        const item = items[j];
+                        if (observedHorizontalItems.has(item)) continue;
+                        observedHorizontalItems.add(item);
+                        hObs.observe(item);
+                    }
+                }
             }
         } else if (isGridRoute() && itemSelector) {
             const items = document.querySelectorAll(itemSelector);
@@ -589,12 +732,16 @@
     // Ensure keyboard/programmatic focus inside an offscreen row/card reveals it immediately
     document.addEventListener('focusin', (e) => {
         const t = e.target;
-        if (t && t.closest) {
-            const off = t.closest('.' + OFFSCREEN_CLASS);
-            if (off) {
-                off.classList.remove(OFFSCREEN_CLASS);
-                off.style.minHeight = '';
-            }
+        if (!t || !t.closest) return;
+        const offRow = t.closest('.' + OFFSCREEN_CLASS);
+        if (offRow) {
+            offRow.classList.remove(OFFSCREEN_CLASS);
+            offRow.style.minHeight = '';
+        }
+        const offItem = t.closest('.' + OFFSCREEN_ITEM_CLASS);
+        if (offItem) {
+            offItem.classList.remove(OFFSCREEN_ITEM_CLASS);
+            offItem.style.minHeight = '';
         }
     }, true);
 

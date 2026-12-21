@@ -79,9 +79,14 @@ impl ObjectImpl for WebView {
             // Not applied on the NVIDIA proprietary driver: with TextureMapper, the web process
             // leaks one sync_file fd per composited frame until it hits RLIMIT_NOFILE (1024),
             // at which point GPU fence creation fails and the UI freezes.
+            //
+            // Also skipped when WEBKIT_USE_SKIA_FOR_COMPOSITION is explicitly set so users and
+            // developers can opt in to the Skia compositor (e.g. WEBKIT_USE_SKIA_FOR_COMPOSITION=1)
+            // for testing or benchmarking on WebKitGTK 2.54.2+.
             if webkit::functions::major_version() == 2
                 && webkit::functions::minor_version() == 54
                 && !utils::is_nvidia_gl_driver()
+                && std::env::var_os("WEBKIT_USE_SKIA_FOR_COMPOSITION").is_none()
             {
                 // Use TextureMapper instead of Skia for layer composition
                 if let Some(compositor) = settings.find_feature("UseSkiaForComposition") {
